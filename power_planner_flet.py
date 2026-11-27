@@ -55,8 +55,8 @@ except ImportError:
 
 # App Version & Build Metadata
 APP_VERSION = "1.0.0"
-BUILD_NUMBER = "49"
-BUILD_TIMESTAMP = "2026-11-11 14:16:13"
+BUILD_NUMBER = "50"
+BUILD_TIMESTAMP = "2026-11-27 18:02:09"
 
 # Übersetzungs-Presets für Berggänge (kleinste Übersetzung) und Abfahrten (größte Übersetzung)
 GEAR_RATIOS_LOW = {
@@ -939,7 +939,7 @@ async def main(page: ft.Page):
             state["karoo_json_str"] = optimizer.export_to_karoo_json(df_route, route_name=state["base_filename"])
         return state.get("karoo_json_str", "{}")
 
-    def render_route_map():
+    def render_route_map(fullscreen: bool = False):
         if not state["calc"] or state["df_route"] is None:
             return ""
         df_route = state["df_route"]
@@ -952,7 +952,9 @@ async def main(page: ft.Page):
         # Always use the light topographic map as requested, even in dark mode
         bg_img, extent = fetch_map_background(min_lat, max_lat, min_lon, max_lon, zoom=None, is_dark=False)
 
-        fig = plt.figure(figsize=(10, 5.2), dpi=110)
+        fig_size = (10, 5.5) if fullscreen else (10, 5.2)
+        fig_dpi = 140 if fullscreen else 110
+        fig = plt.figure(figsize=fig_size, dpi=fig_dpi)
         ax = fig.add_axes([0, 0, 1, 1])
         fig.patch.set_facecolor('#FFFFFF')
         ax.set_facecolor('#F8FAFC')
@@ -986,31 +988,33 @@ async def main(page: ft.Page):
             )
             ax.add_collection(lc)
 
-            ftp_int = int(round(ftp_val))
-            legend_items = [
-                Line2D([0], [0], color="#64748B", lw=3, label=f"Z1 <{int(ftp_int * 0.55)}W"),
-                Line2D([0], [0], color="#0284C7", lw=3, label=f"Z2 {int(ftp_int * 0.55)}–{int(ftp_int * 0.75)}W"),
-                Line2D([0], [0], color="#16A34A", lw=3, label=f"Z3 {int(ftp_int * 0.75)}–{int(ftp_int * 0.90)}W"),
-                Line2D([0], [0], color="#F59E0B", lw=3, label=f"Z4 {int(ftp_int * 0.90)}–{int(ftp_int * 1.05)}W"),
-                Line2D([0], [0], color="#EA580C", lw=3, label=f"Z5 {int(ftp_int * 1.05)}–{int(ftp_int * 1.20)}W"),
-                Line2D([0], [0], color="#DC2626", lw=3, label=f"Z6 >{int(ftp_int * 1.20)}W"),
-            ]
-            leg = ax.legend(
-                handles=legend_items,
-                title=t("chart.map_power_legend"),
-                loc="lower right",
-                ncol=2,
-                fontsize=7.5,
-                title_fontsize=8,
-                frameon=True,
-                facecolor="#FFFFFF",
-                edgecolor="#CBD5E1",
-                framealpha=0.90,
-                handlelength=1.4,
-                columnspacing=0.9,
-                borderpad=0.45,
-            )
-            leg.set_zorder(10)
+            if not fullscreen:
+                ftp_int = int(round(ftp_val))
+                legend_items = [
+                    Line2D([0], [0], color="#64748B", lw=4, label=f"Z1 <{int(ftp_int * 0.55)}W"),
+                    Line2D([0], [0], color="#0284C7", lw=4, label=f"Z2 {int(ftp_int * 0.55)}–{int(ftp_int * 0.75)}W"),
+                    Line2D([0], [0], color="#16A34A", lw=4, label=f"Z3 {int(ftp_int * 0.75)}–{int(ftp_int * 0.90)}W"),
+                    Line2D([0], [0], color="#F59E0B", lw=4, label=f"Z4 {int(ftp_int * 0.90)}–{int(ftp_int * 1.05)}W"),
+                    Line2D([0], [0], color="#EA580C", lw=4, label=f"Z5 {int(ftp_int * 1.05)}–{int(ftp_int * 1.20)}W"),
+                    Line2D([0], [0], color="#DC2626", lw=4, label=f"Z6 >{int(ftp_int * 1.20)}W"),
+                ]
+                leg = ax.legend(
+                    handles=legend_items,
+                    title=t("chart.map_power_legend"),
+                    loc="upper center",
+                    bbox_to_anchor=(0.5, -0.015),
+                    ncol=3,
+                    fontsize=11,
+                    title_fontsize=11.5,
+                    frameon=True,
+                    facecolor="#FFFFFF",
+                    edgecolor="#CBD5E1",
+                    framealpha=0.95,
+                    handlelength=1.6,
+                    columnspacing=1.2,
+                    borderpad=0.5,
+                )
+                leg.set_zorder(10)
         else:
             ax.plot(lons, lats, color='#D97706', linewidth=2.8, alpha=0.95, zorder=4)
 
@@ -1113,9 +1117,33 @@ async def main(page: ft.Page):
         buf = io.BytesIO()
         plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0, facecolor=fig.get_facecolor())
         plt.close(fig)
-        return base64.b64encode(buf.getvalue()).decode('utf-8')
+        png_bytes = buf.getvalue()
 
-    def render_elevation_chart():
+        if fullscreen:
+            x0, x1 = min_lon - pad_lon, max_lon + pad_lon
+            y0, y1 = min_lat - pad_lat, max_lat + pad_lat
+            u_arr = (lons - x0) / max(1e-9, (x1 - x0))
+            v_arr = (y1 - lats) / max(1e-9, (y1 - y0))
+            dist_arr = df_route['distance_km'].values.astype(float) if 'distance_km' in df_route.columns else np.zeros(len(lons))
+            power_arr = (
+                df_raw['target_power'].values.astype(float)
+                if (df_raw is not None and 'target_power' in df_raw.columns and len(df_raw) == len(lons))
+                else np.zeros(len(lons))
+            )
+            with Image.open(io.BytesIO(png_bytes)) as _im:
+                unrot_w, unrot_h = _im.size
+            state["fullscreen_map_meta"] = {
+                "unrot_w": unrot_w,
+                "unrot_h": unrot_h,
+                "u": u_arr,
+                "v": v_arr,
+                "dist_km": dist_arr,
+                "power_w": power_arr,
+            }
+
+        return base64.b64encode(png_bytes).decode('utf-8')
+
+    def render_elevation_chart(fullscreen: bool = False):
         if not state["calc"]:
             return ""
         df_raw = state["calc"]["df_raw"]
@@ -1128,15 +1156,17 @@ async def main(page: ft.Page):
         tick_color = '#A1A1AA' if is_dark else '#6B7280'
         grid_color = '#333338' if is_dark else '#E5E7EB'
 
-        fig, ax1 = plt.subplots(figsize=(10, 3.8), dpi=100)
+        fig_size = (10, 5.5) if fullscreen else (10, 3.8)
+        fig_dpi = 140 if fullscreen else 100
+        fig, ax1 = plt.subplots(figsize=fig_size, dpi=fig_dpi)
         fig.patch.set_facecolor(bg_color)
         ax1.set_facecolor(plot_bg)
 
         # Fast step-fill for target power (40x faster than individual bars)
         ax1.fill_between(df_raw['distance_km'], df_raw['target_power'], step='mid', color='#F59E0B', alpha=0.55, label=t('chart.target_power_watt'), rasterized=True)
-        ax1.set_xlabel(t('chart.dist_km'), color=text_color, fontsize=9, fontweight='bold')
-        ax1.set_ylabel(t('chart.target_power_watt'), color='#F59E0B', fontsize=9, fontweight='bold')
-        ax1.tick_params(colors=tick_color, labelsize=8)
+        ax1.set_xlabel(t('chart.dist_km'), color=text_color, fontsize=11.5, fontweight='bold')
+        ax1.set_ylabel(t('chart.target_power_watt'), color='#F59E0B', fontsize=11.5, fontweight='bold')
+        ax1.tick_params(colors=tick_color, labelsize=10.5)
         ax1.set_ylim(0, max(450, int(state["initial_ftp"] * 1.4)))
         ax1.grid(True, linestyle='--', alpha=0.25, color=grid_color)
 
@@ -1149,16 +1179,38 @@ async def main(page: ft.Page):
 
         ax2.plot(df_route['distance_km'], y_ele, color='#38BDF8', linewidth=2.0, label=t('chart.elevation_label'))
         ax2.fill_between(df_route['distance_km'], y_ele, alpha=0.15, color='#38BDF8', rasterized=True)
-        ax2.set_ylabel(t('chart.elevation_m'), color='#38BDF8', fontsize=9, fontweight='bold')
-        ax2.tick_params(colors=tick_color, labelsize=8)
+        ax2.set_ylabel(t('chart.elevation_m'), color='#38BDF8', fontsize=11.5, fontweight='bold')
+        ax2.tick_params(colors=tick_color, labelsize=10.5)
 
         buf = io.BytesIO()
         plt.tight_layout()
-        plt.savefig(buf, format='png', bbox_inches='tight', facecolor=fig.get_facecolor())
-        plt.close(fig)
-        return base64.b64encode(buf.getvalue()).decode('utf-8')
+        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0.1, facecolor=fig.get_facecolor())
+        png_bytes = buf.getvalue()
 
-    def render_energy_chart():
+        if fullscreen:
+            renderer = fig.canvas.get_renderer()
+            tb = fig.get_tightbbox(renderer).padded(0.1)
+            x0_px, y0_px = tb.x0 * fig.dpi, tb.y0 * fig.dpi
+            w_px, h_px = max(1.0, tb.width * fig.dpi), max(1.0, tb.height * fig.dpi)
+            dist_vals = df_raw['distance_km'].values.astype(float)
+            ele_vals = np.asarray(y_ele, dtype=float)
+            pts_disp = ax2.transData.transform(np.column_stack([dist_vals, ele_vals]))
+            u_arr = (pts_disp[:, 0] - x0_px) / w_px
+            v_arr = 1.0 - (pts_disp[:, 1] - y0_px) / h_px
+            state["fullscreen_elevation_meta"] = {
+                "unrot_w": int(round(w_px)),
+                "unrot_h": int(round(h_px)),
+                "u": u_arr,
+                "v": v_arr,
+                "dist_km": dist_vals,
+                "power_w": df_raw['target_power'].values.astype(float),
+                "elev_m": ele_vals,
+            }
+
+        plt.close(fig)
+        return base64.b64encode(png_bytes).decode('utf-8')
+
+    def render_energy_chart(fullscreen: bool = False):
         if not state["calc"]:
             return ""
         df_raw = state["calc"]["df_raw"]
@@ -1170,7 +1222,9 @@ async def main(page: ft.Page):
         tick_color = '#A1A1AA' if is_dark else '#6B7280'
         grid_color = '#333338' if is_dark else '#E5E7EB'
 
-        fig, ax = plt.subplots(figsize=(10, 3.4), dpi=100)
+        fig_size = (10, 5.5) if fullscreen else (10, 3.4)
+        fig_dpi = 140 if fullscreen else 100
+        fig, ax = plt.subplots(figsize=fig_size, dpi=fig_dpi)
         fig.patch.set_facecolor(bg_color)
         ax.set_facecolor(plot_bg)
 
@@ -1179,18 +1233,45 @@ async def main(page: ft.Page):
         if 'effective_ftp_pct' in df_raw.columns:
             ax.plot(df_raw['distance_km'], df_raw['effective_ftp_pct'], color='#A855F7', linewidth=1.8, linestyle='-.', label=t('chart.effective_ftp_label'))
         
-        ax.set_xlabel(t('chart.dist_km'), color=text_color, fontsize=9, fontweight='bold')
-        ax.set_ylabel(t('chart.storage_pct'), color=text_color, fontsize=9, fontweight='bold')
+        ax.set_xlabel(t('chart.dist_km'), color=text_color, fontsize=11.5, fontweight='bold')
+        ax.set_ylabel(t('chart.storage_pct'), color=text_color, fontsize=11.5, fontweight='bold')
         ax.set_ylim(0, 105)
-        ax.tick_params(colors=tick_color, labelsize=8)
+        ax.tick_params(colors=tick_color, labelsize=10.5)
         ax.grid(True, linestyle='--', alpha=0.25, color=grid_color)
-        ax.legend(facecolor=plot_bg, edgecolor=grid_color, labelcolor=text_color, loc='lower left', fontsize=8.5)
+        ax.legend(facecolor=plot_bg, edgecolor=grid_color, labelcolor=text_color, loc='lower left', fontsize=11.5)
 
         buf = io.BytesIO()
         plt.tight_layout()
-        plt.savefig(buf, format='png', bbox_inches='tight', facecolor=fig.get_facecolor())
+        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0.1, facecolor=fig.get_facecolor())
+        png_bytes = buf.getvalue()
+
+        if fullscreen:
+            renderer = fig.canvas.get_renderer()
+            tb = fig.get_tightbbox(renderer).padded(0.1)
+            x0_px, y0_px = tb.x0 * fig.dpi, tb.y0 * fig.dpi
+            w_px, h_px = max(1.0, tb.width * fig.dpi), max(1.0, tb.height * fig.dpi)
+            dist_vals = df_raw['distance_km'].values.astype(float)
+            gly_vals = df_raw['glycogen_pct'].values.astype(float)
+            pts_disp = ax.transData.transform(np.column_stack([dist_vals, gly_vals]))
+            u_arr = (pts_disp[:, 0] - x0_px) / w_px
+            v_arr = 1.0 - (pts_disp[:, 1] - y0_px) / h_px
+            state["fullscreen_energy_meta"] = {
+                "unrot_w": int(round(w_px)),
+                "unrot_h": int(round(h_px)),
+                "u": u_arr,
+                "v": v_arr,
+                "dist_km": dist_vals,
+                "w_prime_pct": df_raw['w_prime_pct'].values.astype(float),
+                "glycogen_pct": gly_vals,
+                "eff_ftp_pct": (
+                    df_raw['effective_ftp_pct'].values.astype(float)
+                    if 'effective_ftp_pct' in df_raw.columns
+                    else np.full(len(df_raw), 100.0, dtype=float)
+                ),
+            }
+
         plt.close(fig)
-        return base64.b64encode(buf.getvalue()).decode('utf-8')
+        return base64.b64encode(png_bytes).decode('utf-8')
 
     # Initial Calculation
     run_calculation()
@@ -2535,16 +2616,280 @@ async def main(page: ft.Page):
         "chart_key": None,
         "base_src": "",
         "rotated": False,
+        "viewer_w": 0.0,
+        "viewer_h": 0.0,
+        "zoom_scale": 1.0,
+        "is_pinching": False,
+        "selected_idx": None,
+        "hover_dist_km": None,
+        "hover_power_w": None,
     }
     fullscreen_dialog_icon = ft.Icon(ft.Icons.SHOW_CHART, color=ft.Colors.AMBER_400, size=20)
     fullscreen_dialog_title = ft.Text("", size=15, weight=ft.FontWeight.BOLD, expand=True, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
-    fullscreen_img = ft.Image(src="", fit=ft.BoxFit.CONTAIN, expand=True, border_radius=8)
+    fullscreen_img = ft.Image(src="", fit=ft.BoxFit.CONTAIN, expand=True)
+
+    fullscreen_map_marker = ft.Container(
+        width=18,
+        height=18,
+        border_radius=9,
+        bgcolor="#F59E0B",
+        border=ft.Border.all(3, "#FFFFFF"),
+        visible=False,
+        left=0,
+        top=0,
+        ignore_interactions=True,
+    )
+    fullscreen_tooltip_dot = ft.Container(width=10, height=10, border_radius=5, bgcolor="#F59E0B")
+    fullscreen_tooltip_text = ft.Text("", size=12.5, weight=ft.FontWeight.BOLD, color="#FFFFFF", no_wrap=False)
+    fullscreen_tooltip_pill = ft.Container(
+        content=ft.Row(
+            [fullscreen_tooltip_dot, fullscreen_tooltip_text],
+            spacing=8,
+            tight=True,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+        padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+        border_radius=10,
+        bgcolor="#EB18181B",
+        border=ft.Border.all(1.2, "#4B5563"),
+    )
+    # Fixed 520x520 transparent anchor container so the rotation center is always (left + 260, top + 260)
+    # while the inner pill (fullscreen_tooltip_pill) has loose constraints up to 520px and never truncates text.
+    TOOLTIP_ANCHOR_SIZE = 520.0
+    TOOLTIP_ANCHOR_HALF = TOOLTIP_ANCHOR_SIZE * 0.5
+    fullscreen_map_tooltip = ft.Container(
+        content=fullscreen_tooltip_pill,
+        width=TOOLTIP_ANCHOR_SIZE,
+        height=TOOLTIP_ANCHOR_SIZE,
+        alignment=ft.Alignment(0, 0),
+        bgcolor=ft.Colors.TRANSPARENT,
+        visible=False,
+        left=0,
+        top=0,
+        ignore_interactions=True,
+    )
+
+    def get_fullscreen_viewer_box():
+        box_w = float(fullscreen_state.get("viewer_w") or getattr(page, "width", None) or 390.0)
+        box_h = float(fullscreen_state.get("viewer_h") or ((getattr(page, "height", None) or 844.0) - 56.0))
+        return max(100.0, box_w), max(100.0, box_h)
+
+    def get_active_fullscreen_meta():
+        ck = fullscreen_state.get("chart_key")
+        if ck == "map":
+            return state.get("fullscreen_map_meta")
+        elif ck == "elevation":
+            return state.get("fullscreen_elevation_meta")
+        elif ck == "energy":
+            return state.get("fullscreen_energy_meta")
+        return None
+
+    def apply_fullscreen_point_by_index(idx: int, box_w: float, box_h: float):
+        ck = fullscreen_state.get("chart_key")
+        meta = get_active_fullscreen_meta()
+        if not meta or len(meta["u"]) == 0:
+            return
+        idx = max(0, min(idx, len(meta["u"]) - 1))
+        fullscreen_state["selected_idx"] = idx
+
+        is_rot = bool(fullscreen_state.get("rotated", False))
+        img_w = float(meta["unrot_h"] if is_rot else meta["unrot_w"])
+        img_h = float(meta["unrot_w"] if is_rot else meta["unrot_h"])
+        scale = min(box_w / max(1.0, img_w), box_h / max(1.0, img_h))
+        drawn_w = img_w * scale
+        drawn_h = img_h * scale
+        offset_x = (box_w - drawn_w) / 2.0
+        offset_y = (box_h - drawn_h) / 2.0
+
+        u_pt = float(meta["u"][idx])
+        v_pt = float(meta["v"][idx])
+        if is_rot:
+            u_disp = 1.0 - v_pt
+            v_disp = u_pt
+        else:
+            u_disp = u_pt
+            v_disp = v_pt
+
+        px = offset_x + u_disp * drawn_w
+        py = offset_y + v_disp * drawn_h
+
+        dist_km = float(meta["dist_km"][idx])
+        fullscreen_state["hover_dist_km"] = dist_km
+        ftp_val = float(state.get("initial_ftp", 250))
+
+        if ck == "map":
+            power_w = int(round(float(meta["power_w"][idx])))
+            fullscreen_state["hover_power_w"] = power_w
+            z_color = power_to_zone_color(power_w, ftp_val)
+            badge_text = f"{dist_km:.1f} km  •  {power_w} W"
+            header_text = f"{t('tab2.map_preview')}  ({dist_km:.1f} km · {power_w} W)"
+            half_span = 90.0
+            pill_half_h = 18.0
+            side_offset = 48.0
+        elif ck == "elevation":
+            power_w = int(round(float(meta["power_w"][idx])))
+            elev_m = int(round(float(meta["elev_m"][idx])))
+            fullscreen_state["hover_power_w"] = power_w
+            z_color = power_to_zone_color(power_w, ftp_val)
+            badge_text = f"{dist_km:.1f} km  •  {power_w} W  •  {elev_m} m"
+            header_text = f"{t('tab2.elevation_power')}  ({dist_km:.1f} km · {power_w} W · {elev_m} m)"
+            half_span = 140.0
+            pill_half_h = 18.0
+            side_offset = 48.0
+        elif ck == "energy":
+            w_pct = int(round(float(meta["w_prime_pct"][idx])))
+            gly_pct = int(round(float(meta["glycogen_pct"][idx])))
+            ftp_pct = int(round(float(meta["eff_ftp_pct"][idx])))
+            fullscreen_state["hover_power_w"] = None
+            z_color = "#EF4444" if w_pct < 35 else ("#F59E0B" if gly_pct < 30 else "#10B981")
+            gly_lbl = "Glyk" if get_language() == "de" else "Glyc"
+            badge_text = f"{dist_km:.1f} km  •  W': {w_pct}%\n{gly_lbl}: {gly_pct}%  •  FTP: {ftp_pct}%"
+            header_text = f"{t('tab2.energy_tanks')}  ({dist_km:.1f} km · W' {w_pct}% · {gly_lbl} {gly_pct}% · FTP {ftp_pct}%)"
+            half_span = 120.0
+            pill_half_h = 28.0
+            side_offset = 58.0
+        else:
+            return
+
+        fullscreen_map_marker.bgcolor = z_color
+        fullscreen_map_marker.left = round(px - 9.0, 1)
+        fullscreen_map_marker.top = round(py - 9.0, 1)
+        fullscreen_map_marker.visible = True
+
+        fullscreen_tooltip_dot.bgcolor = z_color
+        fullscreen_tooltip_text.value = badge_text
+
+        chart_left = offset_x
+        chart_right = offset_x + drawn_w
+        chart_top = offset_y
+        chart_bottom = offset_y + drawn_h
+
+        if is_rot:
+            fullscreen_map_tooltip.rotate = ft.Rotate(angle=math.pi / 2)
+            mid_x = chart_left + drawn_w * 0.5
+            if px > mid_x:
+                target_cx = max(chart_left + pill_half_h + 8.0, px - side_offset)
+            else:
+                target_cx = min(chart_right - pill_half_h - 8.0, px + side_offset)
+
+            min_cy = chart_top + half_span + 12.0
+            max_cy = chart_bottom - half_span - 12.0
+            if max_cy < min_cy:
+                target_cy = (chart_top + chart_bottom) * 0.5
+            else:
+                target_cy = max(min_cy, min(max_cy, py))
+
+            fullscreen_map_tooltip.left = round(target_cx - TOOLTIP_ANCHOR_HALF, 1)
+            fullscreen_map_tooltip.top = round(target_cy - TOOLTIP_ANCHOR_HALF, 1)
+        else:
+            fullscreen_map_tooltip.rotate = ft.Rotate(angle=0)
+            v_gap = pill_half_h + 22.0
+            target_cy = py - v_gap if (py - chart_top) > (v_gap + pill_half_h + 8.0) else py + v_gap
+            min_cx = chart_left + half_span + 10.0
+            max_cx = chart_right - half_span - 10.0
+            target_cx = (chart_left + chart_right) * 0.5 if max_cx < min_cx else max(min_cx, min(max_cx, px))
+            min_cy = chart_top + pill_half_h + 8.0
+            max_cy = max(min_cy, chart_bottom - pill_half_h - 8.0)
+            target_cy = max(min_cy, min(max_cy, target_cy))
+            fullscreen_map_tooltip.left = round(target_cx - TOOLTIP_ANCHOR_HALF, 1)
+            fullscreen_map_tooltip.top = round(target_cy - TOOLTIP_ANCHOR_HALF, 1)
+        fullscreen_map_tooltip.visible = True
+
+        fullscreen_dialog_title.value = header_text
+        page.update()
+
+    def update_fullscreen_map_hover(local_x: float, local_y: float):
+        ck = fullscreen_state.get("chart_key")
+        meta = get_active_fullscreen_meta()
+        if not meta or len(meta["u"]) == 0:
+            return
+
+        box_w, box_h = get_fullscreen_viewer_box()
+        is_rot = bool(fullscreen_state.get("rotated", False))
+        img_w = float(meta["unrot_h"] if is_rot else meta["unrot_w"])
+        img_h = float(meta["unrot_w"] if is_rot else meta["unrot_h"])
+        scale = min(box_w / max(1.0, img_w), box_h / max(1.0, img_h))
+        drawn_w = img_w * scale
+        drawn_h = img_h * scale
+        offset_x = (box_w - drawn_w) / 2.0
+        offset_y = (box_h - drawn_h) / 2.0
+
+        u_arr = meta["u"]
+        v_arr = meta["v"]
+        if is_rot:
+            rx = offset_x + (1.0 - v_arr) * drawn_w
+            ry = offset_y + u_arr * drawn_h
+        else:
+            rx = offset_x + u_arr * drawn_w
+            ry = offset_y + v_arr * drawn_h
+
+        if ck == "map":
+            dist_sq = (rx - local_x) ** 2 + (ry - local_y) ** 2
+        else:
+            # 1D X-axis charts (elevation & energy): snap purely along the chart's X-axis
+            dist_sq = (ry - local_y) ** 2 if is_rot else (rx - local_x) ** 2
+        best_idx = int(np.argmin(dist_sq))
+        apply_fullscreen_point_by_index(best_idx, box_w, box_h)
+
+    def extract_event_xy(e):
+        pos = getattr(e, "local_position", None) or getattr(e, "local_focal_point", None)
+        if pos is not None:
+            if hasattr(pos, "x") and hasattr(pos, "y"):
+                return float(pos.x), float(pos.y)
+            if isinstance(pos, dict) and "x" in pos and "y" in pos:
+                return float(pos["x"]), float(pos["y"])
+        if hasattr(e, "local_x") and hasattr(e, "local_y"):
+            return float(e.local_x), float(e.local_y)
+        return None
+
+    def on_fullscreen_map_pointer(e):
+        if not fullscreen_state.get("chart_key"):
+            return
+        xy = extract_event_xy(e)
+        if xy is not None:
+            update_fullscreen_map_hover(xy[0], xy[1])
+
+    def on_fullscreen_viewer_size_change(e):
+        w = getattr(e, "width", None)
+        h = getattr(e, "height", None)
+        if w and h and w > 0 and h > 0:
+            fullscreen_state["viewer_w"] = float(w)
+            fullscreen_state["viewer_h"] = float(h)
+            if fullscreen_state.get("selected_idx") is not None:
+                apply_fullscreen_point_by_index(int(fullscreen_state["selected_idx"]), float(w), float(h))
+
+    def on_viewer_interaction_start(e):
+        p_count = getattr(e, "pointer_count", 1) or 1
+        if p_count >= 2:
+            fullscreen_state["is_pinching"] = True
+        else:
+            fullscreen_state["is_pinching"] = False
+            if fullscreen_state.get("zoom_scale", 1.0) <= 1.05:
+                xy = extract_event_xy(e)
+                if xy is not None:
+                    update_fullscreen_map_hover(xy[0], xy[1])
+
+    def on_viewer_interaction_update(e):
+        p_count = getattr(e, "pointer_count", 1) or 1
+        sc = getattr(e, "scale", 1.0) or 1.0
+        if p_count >= 2 or abs(sc - 1.0) > 0.02:
+            fullscreen_state["is_pinching"] = True
+            fullscreen_state["zoom_scale"] = max(1.0, min(6.0, float(sc)))
+            return
+        if not fullscreen_state.get("is_pinching", False) and fullscreen_state.get("zoom_scale", 1.0) <= 1.05:
+            xy = extract_event_xy(e)
+            if xy is not None:
+                update_fullscreen_map_hover(xy[0], xy[1])
 
     def on_toggle_fullscreen_rotation(_=None):
         fullscreen_state["rotated"] = not fullscreen_state["rotated"]
         deg = 90 if fullscreen_state["rotated"] else 0
         fullscreen_img.src = rotate_base64_image(fullscreen_state["base_src"], deg)
-        page.update()
+        if fullscreen_state.get("selected_idx") is not None:
+            box_w, box_h = get_fullscreen_viewer_box()
+            apply_fullscreen_point_by_index(int(fullscreen_state["selected_idx"]), box_w, box_h)
+        else:
+            page.update()
 
     fullscreen_rotate_btn = ft.IconButton(
         icon=ft.Icons.SCREEN_ROTATION,
@@ -2560,11 +2905,38 @@ async def main(page: ft.Page):
         on_click=lambda _: page.pop_dialog(),
     )
 
+    fullscreen_gesture_detector = ft.GestureDetector(
+        content=ft.Stack(
+            controls=[
+                ft.Container(
+                    content=fullscreen_img,
+                    width=4000,
+                    height=4000,
+                    expand=True,
+                    alignment=ft.Alignment(0, 0),
+                ),
+                fullscreen_map_marker,
+                fullscreen_map_tooltip,
+            ],
+            clip_behavior=ft.ClipBehavior.NONE,
+            expand=True,
+        ),
+        hover_interval=30,
+        size_change_interval=50,
+        on_size_change=on_fullscreen_viewer_size_change,
+        on_hover=on_fullscreen_map_pointer,
+        on_tap_down=on_fullscreen_map_pointer,
+        on_tap_move=on_fullscreen_map_pointer,
+        on_long_press_start=on_fullscreen_map_pointer,
+        on_long_press_move_update=on_fullscreen_map_pointer,
+        expand=True,
+    )
+
     fullscreen_chart_dialog = ft.AlertDialog(
         modal=False,
         inset_padding=ft.Padding.all(0),
         title_padding=ft.Padding.symmetric(horizontal=14, vertical=6),
-        content_padding=ft.Padding.all(6),
+        content_padding=ft.Padding.all(0),
         actions_padding=ft.Padding.all(0),
         shape=ft.RoundedRectangleBorder(radius=0),
         title=ft.Row([
@@ -2575,38 +2947,42 @@ async def main(page: ft.Page):
         ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         content=ft.Container(
             content=ft.InteractiveViewer(
-                content=fullscreen_img,
-                min_scale=0.8,
-                max_scale=5.0,
+                content=fullscreen_gesture_detector,
+                boundary_margin=ft.Margin.all(0),
+                min_scale=1.0,
+                max_scale=6.0,
+                interaction_update_interval=40,
+                on_interaction_start=on_viewer_interaction_start,
+                on_interaction_update=on_viewer_interaction_update,
+                clip_behavior=ft.ClipBehavior.HARD_EDGE,
                 expand=True,
             ),
             width=4000,
             height=4000,
             expand=True,
-            alignment=ft.Alignment(0, 0),
+            padding=0,
         ),
     )
 
     def open_chart_fullscreen(chart_key: str):
         if chart_key == "map":
-            if not img_map.src:
-                state["map_bytes"] = render_route_map()
-                img_map.src = state["map_bytes"]
-            base_b64 = img_map.src
+            base_b64 = render_route_map(fullscreen=True)
+            if not base_b64:
+                base_b64 = img_map.src
             title_str = t("tab2.map_preview")
             icon_name = ft.Icons.MAP
             icon_col = ft.Colors.LIGHT_BLUE_400
         elif chart_key == "elevation":
-            if not img_elevation.src:
-                img_elevation.src = render_elevation_chart()
-            base_b64 = img_elevation.src
+            base_b64 = render_elevation_chart(fullscreen=True)
+            if not base_b64:
+                base_b64 = img_elevation.src
             title_str = t("tab2.elevation_power")
             icon_name = ft.Icons.SHOW_CHART
             icon_col = ft.Colors.AMBER_400
         elif chart_key == "energy":
-            if not img_energy.src:
-                img_energy.src = render_energy_chart()
-            base_b64 = img_energy.src
+            base_b64 = render_energy_chart(fullscreen=True)
+            if not base_b64:
+                base_b64 = img_energy.src
             title_str = t("tab2.energy_tanks")
             icon_name = ft.Icons.BATTERY_CHARGING_FULL
             icon_col = ft.Colors.RED_400
@@ -2617,6 +2993,13 @@ async def main(page: ft.Page):
         fullscreen_state["chart_key"] = chart_key
         fullscreen_state["base_src"] = base_b64
         fullscreen_state["rotated"] = should_rotate
+        fullscreen_state["zoom_scale"] = 1.0
+        fullscreen_state["is_pinching"] = False
+        fullscreen_state["selected_idx"] = None
+        fullscreen_state["hover_dist_km"] = None
+        fullscreen_state["hover_power_w"] = None
+        fullscreen_map_marker.visible = False
+        fullscreen_map_tooltip.visible = False
 
         fullscreen_dialog_icon.icon = icon_name
         fullscreen_dialog_icon.color = icon_col
@@ -2769,6 +3152,10 @@ async def main(page: ft.Page):
         "fullscreen_img": fullscreen_img,
         "fullscreen_rotate_btn": fullscreen_rotate_btn,
         "fullscreen_close_btn": fullscreen_close_btn,
+        "fullscreen_gesture_detector": fullscreen_gesture_detector,
+        "fullscreen_map_marker": fullscreen_map_marker,
+        "fullscreen_map_tooltip": fullscreen_map_tooltip,
+        "fullscreen_tooltip_text": fullscreen_tooltip_text,
         "fullscreen_state": fullscreen_state,
     }
 
@@ -3539,12 +3926,27 @@ async def main(page: ft.Page):
     )
 
     # ----------------------------------------------------
-    # APP NAVIGATION & TOP BAR
+    # APP NAVIGATION & TOP BAR (WITH HORIZONTAL TAB SWIPE)
     # ----------------------------------------------------
-    current_view_container = ft.Container(content=tab_setup_view, expand=True)
+    tab_setup_view.bgcolor = ft.Colors.TRANSPARENT
+    tab_analysis_view.bgcolor = ft.Colors.TRANSPARENT
+    tab_sync_view.bgcolor = ft.Colors.TRANSPARENT
 
-    def on_nav_change(e):
-        idx = e.control.selected_index
+    tab_swipe_state = {"start_x": None, "last_x": None, "accum_dx": 0.0}
+
+    def get_swipe_event_x(e):
+        for attr in ("global_position", "local_position"):
+            pos = getattr(e, attr, None)
+            if pos is not None:
+                if hasattr(pos, "x"):
+                    return float(pos.x)
+                if isinstance(pos, dict) and "x" in pos:
+                    return float(pos["x"])
+        return None
+
+    def switch_to_tab(idx: int):
+        idx = max(0, min(2, int(idx)))
+        nav_bar.selected_index = idx
         if idx == 0:
             current_view_container.content = tab_setup_view
         elif idx == 1:
@@ -3559,6 +3961,55 @@ async def main(page: ft.Page):
         elif idx == 2:
             current_view_container.content = tab_sync_view
         page.update()
+
+    def on_nav_change(e):
+        switch_to_tab(e.control.selected_index)
+
+    def on_tab_swipe_start(e):
+        x = get_swipe_event_x(e)
+        tab_swipe_state["start_x"] = x
+        tab_swipe_state["last_x"] = x
+        tab_swipe_state["accum_dx"] = 0.0
+
+    def on_tab_swipe_update(e):
+        x = get_swipe_event_x(e)
+        if x is not None:
+            if tab_swipe_state["start_x"] is None:
+                tab_swipe_state["start_x"] = x
+            tab_swipe_state["last_x"] = x
+        pd = getattr(e, "primary_delta", None)
+        if pd is not None:
+            tab_swipe_state["accum_dx"] += float(pd)
+
+    def on_tab_swipe_end(e):
+        if tab_swipe_state["start_x"] is not None and tab_swipe_state["last_x"] is not None:
+            dx = tab_swipe_state["last_x"] - tab_swipe_state["start_x"]
+        else:
+            dx = tab_swipe_state["accum_dx"]
+        vx = float(getattr(e, "primary_velocity", 0.0) or 0.0)
+        curr_idx = int(nav_bar.selected_index or 0)
+
+        # Swipe left -> next tab (0 -> 1 -> 2)
+        if (vx < -320.0 and dx <= -15.0) or (dx < -65.0 and vx <= 150.0):
+            if curr_idx < 2:
+                switch_to_tab(curr_idx + 1)
+        # Swipe right -> previous tab (2 -> 1 -> 0)
+        elif (vx > 320.0 and dx >= 15.0) or (dx > 65.0 and vx >= -150.0):
+            if curr_idx > 0:
+                switch_to_tab(curr_idx - 1)
+
+        tab_swipe_state["start_x"] = None
+        tab_swipe_state["last_x"] = None
+        tab_swipe_state["accum_dx"] = 0.0
+
+    current_view_container = ft.GestureDetector(
+        content=tab_setup_view,
+        drag_interval=25,
+        on_horizontal_drag_start=on_tab_swipe_start,
+        on_horizontal_drag_update=on_tab_swipe_update,
+        on_horizontal_drag_end=on_tab_swipe_end,
+        expand=True,
+    )
 
     # Settings Menu (Theme Mode & Language Switching)
     settings_menu = ft.PopupMenuButton(

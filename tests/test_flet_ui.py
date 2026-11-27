@@ -555,9 +555,27 @@ def test_tab2_fullscreen_charts_and_mobile_rotation():
         # 1. Desktop: Click Route Map card -> opens fullscreen without rotation (landscape width > height)
         map_card = tc["map_card_container"]
         map_card.on_click(ev.Event(name='click', control=map_card))
-        assert page._dialogs.controls[-1] is tc["fullscreen_chart_dialog"]
+        fs_dlg = tc["fullscreen_chart_dialog"]
+        assert page._dialogs.controls[-1] is fs_dlg
+        # Outer container must have alignment=None so InteractiveViewer receives tight full-screen constraints
+        assert fs_dlg.content.alignment is None
+        viewer = fs_dlg.content.content
+        assert isinstance(viewer, ft.InteractiveViewer)
+        assert viewer.min_scale == 1.0
+        assert isinstance(viewer.content, ft.GestureDetector)
         assert tc["fullscreen_state"]["chart_key"] == "map"
         assert tc["fullscreen_state"]["rotated"] is False
+
+        # Test mouse/finger hover over fullscreen map displays distance (km) and target power (W)
+        from types import SimpleNamespace
+        gd = tc["fullscreen_gesture_detector"]
+        gd.on_hover(SimpleNamespace(local_position=ft.Offset(200.0, 200.0)))
+        assert tc["fullscreen_map_marker"].visible is True
+        assert tc["fullscreen_map_tooltip"].visible is True
+        assert "km" in tc["fullscreen_tooltip_text"].value
+        assert "W" in tc["fullscreen_tooltip_text"].value
+        assert tc["fullscreen_state"]["hover_dist_km"] is not None
+        assert tc["fullscreen_state"]["hover_power_w"] is not None
         with Image.open(io.BytesIO(base64.b64decode(tc["fullscreen_img"].src))) as im_desk:
             w_desk, h_desk = im_desk.size
             assert w_desk > h_desk
@@ -574,6 +592,19 @@ def test_tab2_fullscreen_charts_and_mobile_rotation():
             assert page._dialogs.controls[-1] is tc["fullscreen_chart_dialog"]
             assert tc["fullscreen_state"]["chart_key"] == key
             assert tc["fullscreen_state"]["rotated"] is True
+
+            # Test finger/mouse hover overlay works for all 3 charts (map, elevation, energy) in rotated mobile fullscreen
+            gd.on_hover(SimpleNamespace(local_position=ft.Offset(180.0, 300.0)))
+            assert tc["fullscreen_map_marker"].visible is True
+            assert tc["fullscreen_map_tooltip"].visible is True
+            assert "km" in tc["fullscreen_tooltip_text"].value
+            if key == "elevation":
+                assert "W" in tc["fullscreen_tooltip_text"].value
+                assert "m" in tc["fullscreen_tooltip_text"].value
+            elif key == "energy":
+                assert "W'" in tc["fullscreen_tooltip_text"].value
+                assert "%" in tc["fullscreen_tooltip_text"].value
+
             with Image.open(io.BytesIO(base64.b64decode(tc["fullscreen_img"].src))) as im_mob:
                 w_mob, h_mob = im_mob.size
                 assert h_mob > w_mob  # 90° rotated swaps dimensions so height > width
@@ -605,6 +636,56 @@ def test_route_map_power_colorization():
     colors = ppf.compute_route_segment_colors([0, 120, 200, 260, 300, 350, 420], ftp)
     assert len(colors) == 6
     assert colors == ["#64748B", "#64748B", "#16A34A", "#F59E0B", "#EA580C", "#DC2626"]
+
+
+def test_horizontal_tab_swipe_navigation():
+    """Test swiping left and right between the 3 main tabs updates NavigationBar and active view."""
+    from types import SimpleNamespace
+
+    async def run():
+        page = MockPage()
+        await ppf.main(page)
+
+        root_gd = page.controls[0]
+        assert isinstance(root_gd, ft.GestureDetector)
+        assert page.navigation_bar.selected_index == 0
+
+        def simulate_swipe(start_x: float, end_x: float, velocity: float = 0.0):
+            root_gd.on_horizontal_drag_start(SimpleNamespace(global_position=ft.Offset(start_x, 300.0)))
+            root_gd.on_horizontal_drag_update(
+                SimpleNamespace(global_position=ft.Offset(end_x, 300.0), primary_delta=end_x - start_x)
+            )
+            root_gd.on_horizontal_drag_end(SimpleNamespace(primary_velocity=velocity))
+
+        # 1. Small accidental horizontal wiggle does not switch tabs
+        simulate_swipe(200.0, 182.0, velocity=-50.0)
+        assert page.navigation_bar.selected_index == 0
+
+        # 2. Swipe left (0 -> 1: Analysis & Charts)
+        simulate_swipe(320.0, 180.0, velocity=-450.0)
+        assert page.navigation_bar.selected_index == 1
+        assert "map_card_container" in root_gd.content.test_controls
+
+        # 3. Swipe left again (1 -> 2: Karoo Sync)
+        simulate_swipe(320.0, 200.0, velocity=-100.0)
+        assert page.navigation_bar.selected_index == 2
+
+        # 4. Swipe left at right boundary (stays on Tab 2)
+        simulate_swipe(320.0, 150.0, velocity=-600.0)
+        assert page.navigation_bar.selected_index == 2
+
+        # 5. Fast flick right (2 -> 1) and swipe right (1 -> 0)
+        simulate_swipe(80.0, 120.0, velocity=500.0)
+        assert page.navigation_bar.selected_index == 1
+        simulate_swipe(80.0, 220.0, velocity=200.0)
+        assert page.navigation_bar.selected_index == 0
+        assert "ftp_slider" in root_gd.content.test_controls
+
+        # 6. Swipe right at left boundary (stays on Tab 0)
+        simulate_swipe(80.0, 250.0, velocity=600.0)
+        assert page.navigation_bar.selected_index == 0
+
+    asyncio.run(run())
 
 
 

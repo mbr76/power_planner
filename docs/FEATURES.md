@@ -54,7 +54,8 @@
 
 ## 2. Benutzeroberfläche & Bedienung (`power_planner_flet.py`)
 
-### 2.1 Dreiteilige Tab-Navigation
+### 2.1 Dreiteilige Tab-Navigation (inkl. horizontaler Wischgeste / Swipe)
+* Zwischen allen drei Haupt-Tabs kann sowohl über die untere `NavigationBar` als auch bequem per **horizontaler Wischgeste (Swipe links/rechts)** gewechselt werden – konfliktfrei zu Slidern, vertikalem Scrollen und modalen Vollbild-Dialogen.
 1. **Setup & Route (Tab 1):**
    * Einheitliche KPI-Übersichtsleiste (Dauer, Systemgewicht, Rel. FTP, ø Leistung, NP, Gesamtanstieg).
    * Fahrereinstellungen (Start-FTP, W'-Akku, Fahrergewicht, Fahrradgewicht).
@@ -63,10 +64,10 @@
    * Streckenprofil & GPX-Import (Dateiauswahl, GPX-XML Paste Dialog, lokales Projekt-Dropdown).
 2. **Analyse & Charts (Tab 2):**
    * Einheitliche KPI-Übersichtsleiste.
-   * **Leistungs-farbcodierte Strecken-Vorschau (2D-Streckenkarte via Matplotlib):** Die Streckenlinie wird segmentweise entsprechend der empfohlenen Ziel-Leistung (`target_power` relativ zur FTP) in den 6 Coggan-Leistungszonen (`Z1` Slate bis `Z6` Rot) auf weißem Halo eingefärbt und besitzt eine dynamische Watt-/Zonen-Legende – anklickbar für Vollbildansicht.
-   * Höhenprofil & Ziel-Leistungs-Chart (kombinierter Plot aus Topografie und Wattvorgabe) – anklickbar für Vollbildansicht.
-   * Energiespeicher-Chart (W'-Akku in % und Glykogentank in % über die Gesamtdistanz) – anklickbar für Vollbildansicht.
-   * **Interaktive Vollbild-Ansicht & 90°-Mobil-Rotation:** Alle drei Grafiken (inkl. Streckenkarte) können per Klick auf die Karte oder über den Vollbild-Button im Header im Vollbildmodus (`InteractiveViewer` mit Pinch-to-Zoom & Pan) geöffnet werden. Auf Mobilgeräten (iOS/Android/Mobile-Portrait) wird die Grafik im Vollbild automatisch um 90° gedreht dargestellt, um die gesamte Displayhöhe optimal auszunutzen; zusätzlich steht ein manueller 90°-Drehbutton zur Verfügung.
+   * **Leistungs-farbcodierte Strecken-Vorschau (2D-Streckenkarte via Matplotlib):** Die Streckenlinie wird segmentweise entsprechend der empfohlenen Ziel-Leistung (`target_power` relativ zur FTP) in den 6 Coggan-Leistungszonen (`Z1` Slate bis `Z6` Rot) auf weißem Halo eingefärbt. In der Tab-Ansicht sitzt die vergrößerte Watt-/Zonen-Legende dreispaltig unterhalb der Karte (im Vollbildmodus wird sie für maximale Kartenfläche komplett ausgeblendet).
+   * Höhenprofil & Ziel-Leistungs-Chart (kombinierter Plot aus Topografie und Wattvorgabe mit vergrößerter Achsenbeschriftung) – anklickbar für Vollbildansicht.
+   * Energiespeicher-Chart (W'-Akku in %, Glykogentank in % und effektive FTP in % über die Gesamtdistanz mit vergrößerter Legende) – anklickbar für Vollbildansicht.
+   * **Interaktive Vollbild-Ansicht, 90°-Mobil-Rotation & Mouse-/Fingerover-Popover:** Alle drei Grafiken können per Klick im randlosen Vollbildmodus (`InteractiveViewer` mit vollem Bildschirm-Viewport, `min_scale=1.0`, `max_scale=6.0`) geöffnet werden und drehen sich auf Mobilgeräten automatisch um 90° im Uhrzeigersinn. Beim Darüberfahren mit Maus oder Finger (bzw. Antippen) markiert ein Live-Punkt die Position auf der Strecke/X-Achse und zeigt ein automatisch mitgedrehtes Popover-Badge mit den exakten Werten (`Distanz & Leistung` auf der Karte, `Distanz, Leistung & Höhe` im Höhenprofil sowie `Distanz, W', Glykogen & effektive FTP` in den Energiespeichern).
    * Berechnete Workout-Segmente nach Coggan-Zonen (Z1 bis Z7 mit Farbcodierung und exakter Dauer).
    * **Sportnahrungs-Einkaufsliste:** Aufgeschlüsselte Bedarfsplanung (Iso-Getränke-Portionen, Standard-Gels à 30g KH, Sportriegel / Hydro-Gels à 40g KH).
 3. **Karoo-Sync & Exporte (Tab 3):**
