@@ -55,8 +55,8 @@ except ImportError:
 
 # App Version & Build Metadata
 APP_VERSION = "1.0.0"
-BUILD_NUMBER = "50"
-BUILD_TIMESTAMP = "2026-11-27 18:02:09"
+BUILD_NUMBER = "51"
+BUILD_TIMESTAMP = "2026-12-03 12:20:43"
 
 # Übersetzungs-Presets für Berggänge (kleinste Übersetzung) und Abfahrten (größte Übersetzung)
 GEAR_RATIOS_LOW = {
@@ -2049,23 +2049,94 @@ async def main(page: ft.Page):
         on_click=open_full_help_dialog,
     )
 
-    hero_dashboard = ft.Container(
-        content=ft.Column([
-            build_kpi_overview_section(kpi_controls_t1),
-            ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
-            ft.Row([
-                ft.Container(
-                    content=ft.Icon(ft.Icons.TUNE, size=16, color=ft.Colors.AMBER_400),
-                    bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.AMBER),
-                    border_radius=8,
-                    padding=6,
-                ),
-                setup_header_title,
-                reset_strategy_btn,
-                setup_help_btn,
-            ], spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-        ], spacing=4),
-    )
+    collapsible_sections = []
+
+    def make_collapsible_header(
+        icon_name,
+        icon_color,
+        icon_bg_base,
+        title_control: ft.Text,
+        body_control: ft.Control,
+        extra_actions: list = None,
+        initially_expanded: bool = True,
+        section_key: str = "",
+    ):
+        sec_state = {"expanded": bool(initially_expanded)}
+        body_control.visible = bool(initially_expanded)
+
+        chevron_btn = ft.IconButton(
+            icon=ft.Icons.EXPAND_LESS if initially_expanded else ft.Icons.EXPAND_MORE,
+            icon_size=20,
+            icon_color=ft.Colors.GREY_400,
+            tooltip=t("section.collapse_tooltip") if initially_expanded else t("section.expand_tooltip"),
+        )
+
+        row_controls = [
+            ft.Container(
+                content=ft.Icon(icon_name, size=16, color=icon_color),
+                bgcolor=ft.Colors.with_opacity(0.15, icon_bg_base),
+                border_radius=8,
+                padding=6,
+            ),
+            title_control,
+        ]
+        if extra_actions:
+            row_controls.extend(extra_actions)
+        row_controls.append(chevron_btn)
+
+        header_container = ft.Container(
+            content=ft.Row(
+                row_controls,
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+            border_radius=12,
+            ink=True,
+        )
+
+        def sync_visual_style():
+            is_exp = sec_state["expanded"]
+            is_dark = page.theme_mode == ft.ThemeMode.DARK
+            body_control.visible = is_exp
+            chevron_btn.icon = ft.Icons.EXPAND_LESS if is_exp else ft.Icons.EXPAND_MORE
+            chevron_btn.tooltip = t("section.collapse_tooltip") if is_exp else t("section.expand_tooltip")
+            if is_exp:
+                header_container.bgcolor = ft.Colors.TRANSPARENT
+                header_container.border = None
+            else:
+                header_container.bgcolor = (
+                    ft.Colors.with_opacity(0.04, ft.Colors.WHITE)
+                    if is_dark
+                    else ft.Colors.with_opacity(0.03, ft.Colors.BLACK)
+                )
+                header_container.border = ft.Border.all(
+                    1,
+                    ft.Colors.with_opacity(0.08, ft.Colors.WHITE)
+                    if is_dark
+                    else ft.Colors.with_opacity(0.08, ft.Colors.BLACK),
+                )
+
+        def toggle_section(_=None):
+            sec_state["expanded"] = not sec_state["expanded"]
+            sync_visual_style()
+            page.update()
+
+        header_container.on_click = toggle_section
+        chevron_btn.on_click = toggle_section
+        sync_visual_style()
+
+        entry = {
+            "key": section_key,
+            "state": sec_state,
+            "header": header_container,
+            "body": body_control,
+            "chevron_btn": chevron_btn,
+            "toggle": toggle_section,
+            "sync_style": sync_visual_style,
+        }
+        collapsible_sections.append(entry)
+        return header_container
 
     slider_headers = []
 
@@ -2176,6 +2247,25 @@ async def main(page: ft.Page):
         card_rider_profile,
         card_bike_profile,
     ], spacing=10, run_spacing=10)
+
+    setup_section_header = make_collapsible_header(
+        ft.Icons.TUNE,
+        ft.Colors.AMBER_400,
+        ft.Colors.AMBER,
+        setup_header_title,
+        card_profiles_row,
+        extra_actions=[reset_strategy_btn, setup_help_btn],
+        initially_expanded=False,
+        section_key="setup_profiles",
+    )
+
+    hero_dashboard = ft.Container(
+        content=ft.Column([
+            build_kpi_overview_section(kpi_controls_t1),
+            ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
+            setup_section_header,
+        ], spacing=4),
+    )
 
     # Modal Dialogs for Rider, Bike & Route Settings
     rider_dialog_title = ft.Text(t("dialog.rider_title"), size=16, weight=ft.FontWeight.BOLD, expand=True)
@@ -2383,16 +2473,6 @@ async def main(page: ft.Page):
             t("section.nutrition_help_text")
         ),
     )
-    section2_header = ft.Row([
-        ft.Container(
-            content=ft.Icon(ft.Icons.ECO, size=16, color=ft.Colors.GREEN_400),
-            bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.GREEN),
-            border_radius=8,
-            padding=6,
-        ),
-        section2_title,
-        section2_info_btn,
-    ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
     card2 = ft.Card(
         content=ft.Container(
@@ -2426,6 +2506,17 @@ async def main(page: ft.Page):
         shape=ft.RoundedRectangleBorder(radius=16),
     )
 
+    section2_header = make_collapsible_header(
+        ft.Icons.ECO,
+        ft.Colors.GREEN_400,
+        ft.Colors.GREEN,
+        section2_title,
+        card2,
+        extra_actions=[section2_info_btn],
+        initially_expanded=True,
+        section_key="nutrition",
+    )
+
     section3_title = ft.Text(t("section.route_title"), size=15, weight=ft.FontWeight.BOLD, expand=True)
     section3_info_btn = ft.IconButton(
         icon=ft.Icons.INFO_OUTLINE,
@@ -2437,16 +2528,6 @@ async def main(page: ft.Page):
             t("section.route_help_text")
         ),
     )
-    section3_header = ft.Row([
-        ft.Container(
-            content=ft.Icon(ft.Icons.ROUTE, size=16, color=ft.Colors.LIGHT_BLUE_400),
-            bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.LIGHT_BLUE),
-            border_radius=8,
-            padding=6,
-        ),
-        section3_title,
-        section3_info_btn,
-    ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
     route_change_btn = ft.FilledTonalButton(
         t("route.change_button"),
@@ -2510,6 +2591,17 @@ async def main(page: ft.Page):
             border_radius=16,
         ),
         shape=ft.RoundedRectangleBorder(radius=16),
+    )
+
+    section3_header = make_collapsible_header(
+        ft.Icons.ROUTE,
+        ft.Colors.LIGHT_BLUE_400,
+        ft.Colors.LIGHT_BLUE,
+        section3_title,
+        card3,
+        extra_actions=[section3_info_btn],
+        initially_expanded=False,
+        section_key="route",
     )
 
     tab_setup_view = ft.Container(
@@ -3073,73 +3165,81 @@ async def main(page: ft.Page):
         ),
     )
 
+    map_card = ft.Card(content=map_card_container, shape=ft.RoundedRectangleBorder(radius=16))
+    elevation_card = ft.Card(content=elevation_card_container, shape=ft.RoundedRectangleBorder(radius=16))
+    energy_card = ft.Card(content=energy_card_container, shape=ft.RoundedRectangleBorder(radius=16))
+    intervals_card = ft.Card(content=ft.Container(content=intervals_column, padding=12), shape=ft.RoundedRectangleBorder(radius=16))
+
+    map_section_header = make_collapsible_header(
+        ft.Icons.MAP,
+        ft.Colors.LIGHT_BLUE_400,
+        ft.Colors.LIGHT_BLUE,
+        map_section_title,
+        map_card,
+        extra_actions=[map_fullscreen_btn],
+        initially_expanded=True,
+        section_key="map",
+    )
+    elevation_section_header = make_collapsible_header(
+        ft.Icons.SHOW_CHART,
+        ft.Colors.AMBER_400,
+        ft.Colors.AMBER,
+        elevation_section_title,
+        elevation_card,
+        extra_actions=[elevation_fullscreen_btn],
+        initially_expanded=True,
+        section_key="elevation",
+    )
+    energy_section_header = make_collapsible_header(
+        ft.Icons.BATTERY_CHARGING_FULL,
+        ft.Colors.RED_400,
+        ft.Colors.RED,
+        energy_section_title,
+        energy_card,
+        extra_actions=[energy_fullscreen_btn],
+        initially_expanded=True,
+        section_key="energy",
+    )
+    intervals_section_header = make_collapsible_header(
+        ft.Icons.FORMAT_LIST_BULLETED,
+        ft.Colors.PURPLE_400,
+        ft.Colors.PURPLE,
+        intervals_section_title,
+        intervals_card,
+        initially_expanded=False,
+        section_key="intervals",
+    )
+    shopping_section_header = make_collapsible_header(
+        ft.Icons.SHOPPING_BAG,
+        ft.Colors.GREEN_400,
+        ft.Colors.GREEN,
+        shopping_section_title,
+        shopping_card,
+        extra_actions=[shopping_info_btn],
+        initially_expanded=False,
+        section_key="shopping",
+    )
+
     tab_analysis_view = ft.Container(
         content=ft.Column([
             build_kpi_overview_section(kpi_controls_t2),
-
-            ft.Row([
-                ft.Container(
-                    content=ft.Icon(ft.Icons.MAP, size=16, color=ft.Colors.LIGHT_BLUE_400),
-                    bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.LIGHT_BLUE),
-                    border_radius=8,
-                    padding=6,
-                ),
-                map_section_title,
-                map_fullscreen_btn,
-            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            ft.Card(content=map_card_container, shape=ft.RoundedRectangleBorder(radius=16)),
-
-            ft.Row([
-                ft.Container(
-                    content=ft.Icon(ft.Icons.SHOW_CHART, size=16, color=ft.Colors.AMBER_400),
-                    bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.AMBER),
-                    border_radius=8,
-                    padding=6,
-                ),
-                elevation_section_title,
-                elevation_fullscreen_btn,
-            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            ft.Card(content=elevation_card_container, shape=ft.RoundedRectangleBorder(radius=16)),
-
-            ft.Row([
-                ft.Container(
-                    content=ft.Icon(ft.Icons.BATTERY_CHARGING_FULL, size=16, color=ft.Colors.RED_400),
-                    bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.RED),
-                    border_radius=8,
-                    padding=6,
-                ),
-                energy_section_title,
-                energy_fullscreen_btn,
-            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            ft.Card(content=energy_card_container, shape=ft.RoundedRectangleBorder(radius=16)),
-
-            ft.Row([
-                ft.Container(
-                    content=ft.Icon(ft.Icons.FORMAT_LIST_BULLETED, size=16, color=ft.Colors.PURPLE_400),
-                    bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.PURPLE),
-                    border_radius=8,
-                    padding=6,
-                ),
-                intervals_section_title,
-            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-            ft.Card(content=ft.Container(content=intervals_column, padding=12), shape=ft.RoundedRectangleBorder(radius=16)),
-
-            # Sportnahrungs-Einkaufsliste
-            ft.Row([
-                ft.Container(
-                    content=ft.Icon(ft.Icons.SHOPPING_BAG, size=16, color=ft.Colors.GREEN_400),
-                    bgcolor=ft.Colors.with_opacity(0.15, ft.Colors.GREEN),
-                    border_radius=8,
-                    padding=6,
-                ),
-                shopping_section_title,
-                shopping_info_btn,
-            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            map_section_header,
+            map_card,
+            elevation_section_header,
+            elevation_card,
+            energy_section_header,
+            energy_card,
+            intervals_section_header,
+            intervals_card,
+            shopping_section_header,
             shopping_card,
         ], spacing=16, scroll=ft.ScrollMode.AUTO, expand=True),
         padding=16,
         expand=True
     )
+
+    sections_by_key = {cs["key"]: cs for cs in collapsible_sections}
+    tab_setup_view.test_controls["collapsible_sections"] = sections_by_key
 
     tab_analysis_view.test_controls = {
         "map_card_container": map_card_container,
@@ -3157,6 +3257,7 @@ async def main(page: ft.Page):
         "fullscreen_map_tooltip": fullscreen_map_tooltip,
         "fullscreen_tooltip_text": fullscreen_tooltip_text,
         "fullscreen_state": fullscreen_state,
+        "collapsible_sections": sections_by_key,
     }
 
     # ----------------------------------------------------
@@ -3926,13 +4027,21 @@ async def main(page: ft.Page):
     )
 
     # ----------------------------------------------------
-    # APP NAVIGATION & TOP BAR (WITH HORIZONTAL TAB SWIPE)
+    # APP NAVIGATION & TOP BAR (WITH ANIMATED HORIZONTAL TAB SWIPE)
     # ----------------------------------------------------
-    tab_setup_view.bgcolor = ft.Colors.TRANSPARENT
-    tab_analysis_view.bgcolor = ft.Colors.TRANSPARENT
-    tab_sync_view.bgcolor = ft.Colors.TRANSPARENT
+    tab_views_list = [tab_setup_view, tab_analysis_view, tab_sync_view]
+    for tv in tab_views_list:
+        tv.bgcolor = ft.Colors.TRANSPARENT
+        tv.offset = ft.Offset(0.0, 0.0)
+        tv.opacity = 1.0
 
-    tab_swipe_state = {"start_x": None, "last_x": None, "accum_dx": 0.0}
+    tab_swipe_state = {
+        "start_x": None,
+        "last_x": None,
+        "accum_dx": 0.0,
+        "active_idx": 0,
+        "anim_token": 0,
+    }
 
     def get_swipe_event_x(e):
         for attr in ("global_position", "local_position"):
@@ -3944,11 +4053,41 @@ async def main(page: ft.Page):
                     return float(pos["x"])
         return None
 
+    def snap_active_tab_home():
+        active_ctrl = current_view_container.content
+        if active_ctrl is not None:
+            active_ctrl.animate_offset = ft.Animation(190, ft.AnimationCurve.EASE_OUT_CUBIC)
+            active_ctrl.animate_opacity = ft.Animation(160, ft.AnimationCurve.EASE_OUT)
+            active_ctrl.offset = ft.Offset(0.0, 0.0)
+            active_ctrl.opacity = 1.0
+            page.update()
+
+    async def _run_tab_enter_animation(target_ctrl: ft.Container, token: int):
+        await asyncio.sleep(0.018)
+        if tab_swipe_state["anim_token"] != token:
+            return
+        target_ctrl.animate_offset = ft.Animation(210, ft.AnimationCurve.EASE_OUT_CUBIC)
+        target_ctrl.animate_opacity = ft.Animation(180, ft.AnimationCurve.EASE_OUT)
+        target_ctrl.offset = ft.Offset(0.0, 0.0)
+        target_ctrl.opacity = 1.0
+        page.update()
+
     def switch_to_tab(idx: int):
         idx = max(0, min(2, int(idx)))
+        prev_idx = int(tab_swipe_state.get("active_idx", 0))
+        tab_swipe_state["active_idx"] = idx
         nav_bar.selected_index = idx
+
+        # Reset outgoing tab transform cleanly
+        prev_ctrl = current_view_container.content
+        if prev_ctrl is not None:
+            prev_ctrl.animate_offset = None
+            prev_ctrl.animate_opacity = None
+            prev_ctrl.offset = ft.Offset(0.0, 0.0)
+            prev_ctrl.opacity = 1.0
+
         if idx == 0:
-            current_view_container.content = tab_setup_view
+            target_ctrl = tab_setup_view
         elif idx == 1:
             if state.get("charts_dirty", False):
                 state["map_bytes"] = render_route_map()
@@ -3957,10 +4096,36 @@ async def main(page: ft.Page):
                 img_energy.src = render_energy_chart()
                 intervals_column.controls = [build_intervals_table()]
                 state["charts_dirty"] = False
-            current_view_container.content = tab_analysis_view
-        elif idx == 2:
-            current_view_container.content = tab_sync_view
-        page.update()
+            target_ctrl = tab_analysis_view
+        else:
+            target_ctrl = tab_sync_view
+
+        current_view_container.content = target_ctrl
+
+        if idx != prev_idx:
+            dir_sign = 1.0 if idx > prev_idx else -1.0
+            target_ctrl.animate_offset = None
+            target_ctrl.animate_opacity = None
+            target_ctrl.offset = ft.Offset(0.18 * dir_sign, 0.0)
+            target_ctrl.opacity = 0.68
+            page.update()
+
+            tab_swipe_state["anim_token"] += 1
+            my_token = tab_swipe_state["anim_token"]
+            if hasattr(page, "run_task"):
+                page.run_task(_run_tab_enter_animation, target_ctrl, my_token)
+            else:
+                try:
+                    loop = asyncio.get_running_loop()
+                    loop.create_task(_run_tab_enter_animation(target_ctrl, my_token))
+                except RuntimeError:
+                    target_ctrl.offset = ft.Offset(0.0, 0.0)
+                    target_ctrl.opacity = 1.0
+                    page.update()
+        else:
+            target_ctrl.offset = ft.Offset(0.0, 0.0)
+            target_ctrl.opacity = 1.0
+            page.update()
 
     def on_nav_change(e):
         switch_to_tab(e.control.selected_index)
@@ -3970,6 +4135,10 @@ async def main(page: ft.Page):
         tab_swipe_state["start_x"] = x
         tab_swipe_state["last_x"] = x
         tab_swipe_state["accum_dx"] = 0.0
+        active_ctrl = current_view_container.content
+        if active_ctrl is not None:
+            active_ctrl.animate_offset = ft.Animation(35, ft.AnimationCurve.LINEAR)
+            active_ctrl.animate_opacity = ft.Animation(35, ft.AnimationCurve.LINEAR)
 
     def on_tab_swipe_update(e):
         x = get_swipe_event_x(e)
@@ -3981,33 +4150,67 @@ async def main(page: ft.Page):
         if pd is not None:
             tab_swipe_state["accum_dx"] += float(pd)
 
+        if tab_swipe_state["start_x"] is not None and tab_swipe_state["last_x"] is not None:
+            dx = tab_swipe_state["last_x"] - tab_swipe_state["start_x"]
+        else:
+            dx = tab_swipe_state["accum_dx"]
+
+        curr_idx = int(tab_swipe_state.get("active_idx", 0))
+        viewport_w = max(320.0, float(getattr(page, "width", None) or 390.0))
+        raw_frac = dx / viewport_w
+
+        # Rubber-band resistance at outer boundaries (left of Tab 0, right of Tab 2)
+        if (curr_idx == 0 and raw_frac > 0) or (curr_idx == 2 and raw_frac < 0):
+            frac_dx = max(-0.12, min(0.12, raw_frac * 0.22))
+        else:
+            frac_dx = max(-0.35, min(0.35, raw_frac * 0.55))
+
+        active_ctrl = current_view_container.content
+        if active_ctrl is not None:
+            active_ctrl.offset = ft.Offset(round(frac_dx, 4), 0.0)
+            active_ctrl.opacity = round(max(0.78, 1.0 - abs(frac_dx) * 0.45), 3)
+            page.update()
+
     def on_tab_swipe_end(e):
         if tab_swipe_state["start_x"] is not None and tab_swipe_state["last_x"] is not None:
             dx = tab_swipe_state["last_x"] - tab_swipe_state["start_x"]
         else:
             dx = tab_swipe_state["accum_dx"]
         vx = float(getattr(e, "primary_velocity", 0.0) or 0.0)
-        curr_idx = int(nav_bar.selected_index or 0)
+        curr_idx = int(tab_swipe_state.get("active_idx", 0))
 
+        switched = False
         # Swipe left -> next tab (0 -> 1 -> 2)
         if (vx < -320.0 and dx <= -15.0) or (dx < -65.0 and vx <= 150.0):
             if curr_idx < 2:
                 switch_to_tab(curr_idx + 1)
+                switched = True
         # Swipe right -> previous tab (2 -> 1 -> 0)
         elif (vx > 320.0 and dx >= 15.0) or (dx > 65.0 and vx >= -150.0):
             if curr_idx > 0:
                 switch_to_tab(curr_idx - 1)
+                switched = True
 
+        if not switched:
+            snap_active_tab_home()
+
+        tab_swipe_state["start_x"] = None
+        tab_swipe_state["last_x"] = None
+        tab_swipe_state["accum_dx"] = 0.0
+
+    def on_tab_swipe_cancel(_=None):
+        snap_active_tab_home()
         tab_swipe_state["start_x"] = None
         tab_swipe_state["last_x"] = None
         tab_swipe_state["accum_dx"] = 0.0
 
     current_view_container = ft.GestureDetector(
         content=tab_setup_view,
-        drag_interval=25,
+        drag_interval=20,
         on_horizontal_drag_start=on_tab_swipe_start,
         on_horizontal_drag_update=on_tab_swipe_update,
         on_horizontal_drag_end=on_tab_swipe_end,
+        on_horizontal_drag_cancel=on_tab_swipe_cancel,
         expand=True,
     )
 
@@ -4050,6 +4253,8 @@ async def main(page: ft.Page):
     def toggle_theme(_=None):
         page.theme_mode = ft.ThemeMode.LIGHT if page.theme_mode == ft.ThemeMode.DARK else ft.ThemeMode.DARK
         app_bar.bgcolor = ft.Colors.with_opacity(0.04, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.02, ft.Colors.BLACK)
+        for cs in collapsible_sections:
+            cs["sync_style"]()
         update_settings_menu_items()
         refresh_ui(route_changed=True)
 
@@ -4171,6 +4376,8 @@ async def main(page: ft.Page):
         protocol_section_title.value = t("sync.protocol_title")
         adb_push_btn.content = t("sync.adb_push_btn")
 
+        for cs in collapsible_sections:
+            cs["sync_style"]()
         update_pace_badge()
         update_gi_badge()
         update_gearing_badge()
@@ -4192,6 +4399,7 @@ async def main(page: ft.Page):
     tab_setup_view.test_controls["settings_menu"] = settings_menu
 
     initial_tab = int(os.environ.get("POWER_PLANNER_TAB", "0"))
+    tab_swipe_state["active_idx"] = initial_tab
     if initial_tab == 1:
         img_elevation.src = render_elevation_chart()
         img_energy.src = render_energy_chart()

@@ -56,14 +56,14 @@
 
 ### 2.1 Dreiteilige Tab-Navigation (inkl. horizontaler Wischgeste / Swipe)
 * Zwischen allen drei Haupt-Tabs kann sowohl über die untere `NavigationBar` als auch bequem per **horizontaler Wischgeste (Swipe links/rechts)** gewechselt werden – konfliktfrei zu Slidern, vertikalem Scrollen und modalen Vollbild-Dialogen.
-1. **Setup & Route (Tab 1):**
+1. **Setup & Route (Tab 1) – Einklappbare Sektionen:**
    * Einheitliche KPI-Übersichtsleiste (Dauer, Systemgewicht, Rel. FTP, ø Leistung, NP, Gesamtanstieg).
-   * Fahrereinstellungen (Start-FTP, W'-Akku, Fahrergewicht, Fahrradgewicht).
-   * Ernährungsstrategie & Intensitätsfaktor (Carbs g/h, Target Factor) mit Coach-Badges.
-   * Übersetzung & Trittfrequenz (Berggang, Abfahrtsgang, Min-/Max-Kadenz, Pacing-Modell).
-   * Streckenprofil & GPX-Import (Dateiauswahl, GPX-XML Paste Dialog, lokales Projekt-Dropdown).
-2. **Analyse & Charts (Tab 2):**
+   * **Pacing- & Strategie-Setup (Fahrer- & Rad-Kurzprofile):** Einklappbar, **standardmäßig eingeklappt** (da FTP, Radgewicht und Route bereits direkt über die AppBar-Chips erreichbar sind).
+   * **Ernährungsstrategie & Intensität:** Einklappbar, **standardmäßig ausgeklappt** (Kohlenhydrate g/h & Intensitätsfaktor mit Live-Coach-Badges).
+   * **Streckenprofil & GPX-Import:** Einklappbar, **standardmäßig eingeklappt** (Dateiauswahl, GPX-XML Paste Dialog, lokales Projekt-Dropdown).
+2. **Analyse & Charts (Tab 2) – Einklappbare Sektionen:**
    * Einheitliche KPI-Übersichtsleiste.
+   * Alle fünf Sektionen auf Tab 2 sind per Klick auf die Sektions-Kopfzeile einklappbar; die drei Grafiken (**Strecken-Vorschau**, **Höhenprofil & Ziel-Leistung**, **Energiespeicher**) sind **standardmäßig ausgeklappt**, während **Pacing-Intervalle & Zonen** sowie die **Sportnahrungs-Einkaufsliste** für maximale Übersichtlichkeit **standardmäßig eingeklappt** starten.
    * **Leistungs-farbcodierte Strecken-Vorschau (2D-Streckenkarte via Matplotlib):** Die Streckenlinie wird segmentweise entsprechend der empfohlenen Ziel-Leistung (`target_power` relativ zur FTP) in den 6 Coggan-Leistungszonen (`Z1` Slate bis `Z6` Rot) auf weißem Halo eingefärbt. In der Tab-Ansicht sitzt die vergrößerte Watt-/Zonen-Legende dreispaltig unterhalb der Karte (im Vollbildmodus wird sie für maximale Kartenfläche komplett ausgeblendet).
    * Höhenprofil & Ziel-Leistungs-Chart (kombinierter Plot aus Topografie und Wattvorgabe mit vergrößerter Achsenbeschriftung) – anklickbar für Vollbildansicht.
    * Energiespeicher-Chart (W'-Akku in %, Glykogentank in % und effektive FTP in % über die Gesamtdistanz mit vergrößerter Legende) – anklickbar für Vollbildansicht.

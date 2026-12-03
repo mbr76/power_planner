@@ -155,6 +155,8 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "pace.race_sub": "Sehr hart / Hohe W'-Erschöpfung & Ausbelastung an Anstiegen",
 
         # Route Section
+        "section.expand_tooltip": "Sektion ausklappen",
+        "section.collapse_tooltip": "Sektion einklappen",
         "section.route_title": "Streckenprofil & GPX-Import",
         "section.route_help_title": "Streckenprofil & GPX-Import",
         "section.route_help_text": "Du kannst Streckendateien (.gpx) über den Dateibrowser wählen, aus dem Projektordner laden oder den XML-Code direkt einfügen. Fehlen Höhenmeter, werden diese automatisch über die SRTM Geländehöhen-API ergänzt.",
@@ -336,6 +338,8 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "pace.race_sub": "Very hard / High W' depletion and exertion on climbs",
 
         # Route Section
+        "section.expand_tooltip": "Expand section",
+        "section.collapse_tooltip": "Collapse section",
         "section.route_title": "Route Profile & GPX Import",
         "section.route_help_title": "Route Profile & GPX Import",
         "section.route_help_text": "Select GPX files via file browser, project folder, or paste raw XML code. Missing elevations are automatically augmented via the SRTM elevation API.",

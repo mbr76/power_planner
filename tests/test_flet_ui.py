@@ -334,7 +334,7 @@ def test_settings_reset_to_defaults():
 
         # Click reset button in hero_dashboard header (Tab 1 Strategy Reset)
         hero_dashboard = main_col.controls[0]
-        header_row = hero_dashboard.content.controls[2]  # Row with "Pacing- & Strategie-Setup" and reset button
+        header_row = hero_dashboard.content.controls[2].content  # Row inside collapsible header container
         strategy_reset_btn = header_row.controls[2]  # ft.IconButton
         assert strategy_reset_btn.icon == ft.Icons.RESTART_ALT
         strategy_reset_btn.on_click(ev.Event(name='click', control=strategy_reset_btn))
@@ -433,7 +433,7 @@ def test_help_dialogs_and_nutrition_shopping_list():
         page.navigation_bar.on_change(ev.Event(name='change', control=page.navigation_bar, data='1'))
         tab_analysis = page.controls[0].content
         analysis_col = tab_analysis.content
-        shopping_header = analysis_col.controls[9]
+        shopping_header = analysis_col.controls[9].content
         assert "Sportnahrungs-Einkaufsliste" in shopping_header.controls[1].value
         shopping_card = analysis_col.controls[10]
         shopping_items_row = shopping_card.content.content.controls[1]
@@ -657,14 +657,22 @@ def test_horizontal_tab_swipe_navigation():
             )
             root_gd.on_horizontal_drag_end(SimpleNamespace(primary_velocity=velocity))
 
-        # 1. Small accidental horizontal wiggle does not switch tabs
-        simulate_swipe(200.0, 182.0, velocity=-50.0)
+        # 1. Small accidental horizontal wiggle tracks finger during drag and snaps back to Offset(0, 0)
+        root_gd.on_horizontal_drag_start(SimpleNamespace(global_position=ft.Offset(200.0, 300.0)))
+        root_gd.on_horizontal_drag_update(SimpleNamespace(global_position=ft.Offset(182.0, 300.0), primary_delta=-18.0))
+        assert root_gd.content.offset.x < 0.0
+        root_gd.on_horizontal_drag_end(SimpleNamespace(primary_velocity=-50.0))
         assert page.navigation_bar.selected_index == 0
+        assert root_gd.content.offset.x == 0.0
 
-        # 2. Swipe left (0 -> 1: Analysis & Charts)
+        # 2. Swipe left (0 -> 1: Analysis & Charts) enters from right (+0.18) and animates to 0.0
         simulate_swipe(320.0, 180.0, velocity=-450.0)
         assert page.navigation_bar.selected_index == 1
         assert "map_card_container" in root_gd.content.test_controls
+        assert root_gd.content.offset.x > 0.0
+        await asyncio.sleep(0.03)
+        assert root_gd.content.offset.x == 0.0
+        assert root_gd.content.opacity == 1.0
 
         # 3. Swipe left again (1 -> 2: Karoo Sync)
         simulate_swipe(320.0, 200.0, velocity=-100.0)
@@ -684,6 +692,47 @@ def test_horizontal_tab_swipe_navigation():
         # 6. Swipe right at left boundary (stays on Tab 0)
         simulate_swipe(80.0, 250.0, velocity=600.0)
         assert page.navigation_bar.selected_index == 0
+
+    asyncio.run(run())
+
+
+def test_collapsible_sections_tab1_and_tab2():
+    """Test collapsible sections and their default expanded/collapsed states on Tab 1 and Tab 2."""
+    async def run():
+        page = MockPage()
+        await ppf.main(page)
+
+        secs = page.controls[0].content.test_controls["collapsible_sections"]
+
+        # Tab 1 defaults: Pacing & Strategy Setup and Route collapsed; Nutrition expanded
+        assert secs["setup_profiles"]["body"].visible is False
+        assert secs["setup_profiles"]["chevron_btn"].icon == ft.Icons.EXPAND_MORE
+        assert secs["nutrition"]["body"].visible is True
+        assert secs["nutrition"]["chevron_btn"].icon == ft.Icons.EXPAND_LESS
+        assert secs["route"]["body"].visible is False
+        assert secs["route"]["chevron_btn"].icon == ft.Icons.EXPAND_MORE
+
+        # Tab 2 defaults: Map, Elevation, Energy expanded; Intervals & Shopping collapsed
+        assert secs["map"]["body"].visible is True
+        assert secs["elevation"]["body"].visible is True
+        assert secs["energy"]["body"].visible is True
+        assert secs["intervals"]["body"].visible is False
+        assert secs["shopping"]["body"].visible is False
+
+        # Toggling collapsed "route" expands it, and toggling again collapses it
+        secs["route"]["header"].on_click(ev.Event(name='click', control=secs["route"]["header"]))
+        assert secs["route"]["body"].visible is True
+        assert secs["route"]["chevron_btn"].icon == ft.Icons.EXPAND_LESS
+
+        secs["route"]["chevron_btn"].on_click(ev.Event(name='click', control=secs["route"]["chevron_btn"]))
+        assert secs["route"]["body"].visible is False
+        assert secs["route"]["chevron_btn"].icon == ft.Icons.EXPAND_MORE
+
+        # Toggling Tab 2 "intervals" and "map"
+        secs["intervals"]["header"].on_click(ev.Event(name='click', control=secs["intervals"]["header"]))
+        assert secs["intervals"]["body"].visible is True
+        secs["map"]["header"].on_click(ev.Event(name='click', control=secs["map"]["header"]))
+        assert secs["map"]["body"].visible is False
 
     asyncio.run(run())
 
