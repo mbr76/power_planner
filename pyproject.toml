@@ -13,6 +13,14 @@ dependencies = [
     "opencv-python>=4.10.0",
 ]
 
+[project.optional-dependencies]
+desktop = [
+    "zxing-cpp>=2.2.0",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
 [tool.flet.app]
 path = "."
 module = "main"
@@ -21,6 +29,7 @@ exclude = [
     "pacing-env",
     "build",
     "dist",
+    "docs",
     "tests",
     "__pycache__",
     "*.png",
@@ -39,19 +48,14 @@ permissions = ["camera"]
 
 [tool.flet.ios]
 bundle_id = "com.pacing.powerplanner"
-dependencies = [
-    "flet==0.86.5",
-    "pandas>=2.0.0",
-    "numpy>=1.24.0",
-    "matplotlib>=3.8.0",
-    "gpxpy>=1.6.0",
-    "requests>=2.31.0",
-    "pillow>=10.0.0",
-    "opencv-python>=4.10.0",
-]
+team_id = "484VUK42DD"
 
 [tool.flet.ios.info]
 NSCameraUsageDescription = "Kamerazugriff wird benötigt, um den QR-Code vom Karoo Fahrradcomputer zu scannen."
+NSLocalNetworkUsageDescription = "Lokaler Netzwerkzugriff wird benötigt, um Pacing-Tracks direkt per WLAN an deinen Hammerhead Karoo zu übertragen."
+LSApplicationCategoryType = "public.app-category.sports"
+UIRequiresFullScreen = true
+NSAppTransportSecurity = { NSAllowsArbitraryLoads = true }
 
 [tool.flet.android]
 extract_packages = ["matplotlib"]

@@ -1,15 +1,20 @@
-#backup files
+# macOS Finder metadata
+.DS_Store
+
+# backup files
 *~
 
-#local env
+# local env
 pacing-env/
 
 # App generated exports & temporary test files
+_build_meta.py
 temp_route.gpx
 app_workout.*
 *.fit
 *.zwo
 *.png
+!assets/*.png
 oetztaler_final.*
 oetztaler_pacing_strategy.*
 

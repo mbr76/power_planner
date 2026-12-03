@@ -486,11 +486,23 @@ class AdvancedPacingOptimizer:
             pos_ele_m = float((pos_slopes * df_route['segment_len_m']).sum())
         ultra_scale = min(1.0, max(0.0, (pos_ele_m - 1500.0) / 2300.0))
         
-        for idx, row in df_route.iterrows():
-            slope = row['slope']
-            dist_m = row['segment_len_m']
+        if df_route.empty:
+            return pd.DataFrame()
+
+        indices = df_route.index.tolist()
+        slopes = df_route['slope'].tolist()
+        seg_lens = df_route['segment_len_m'].tolist()
+        dist_kms = df_route['distance_km'].tolist()
+        eles = df_route['elevation'].tolist() if 'elevation' in df_route.columns else None
+        lats = df_route['latitude'].tolist() if 'latitude' in df_route.columns else None
+        lons = df_route['longitude'].tolist() if 'longitude' in df_route.columns else None
+
+        for i_pos, idx in enumerate(indices):
+            slope = slopes[i_pos]
+            dist_m = seg_lens[i_pos]
             s = slope / 100.0
-            ele_m = float(row['elevation']) if 'elevation' in row and not pd.isna(row['elevation']) else 500.0
+            raw_ele = eles[i_pos] if eles is not None else None
+            ele_m = float(raw_ele) if (raw_ele is not None and not pd.isna(raw_ele)) else 500.0
             
             # 1. Höhen-Hypoxie & Barometrische Luftdichte
             alt_factor = self.get_altitude_factor(ele_m)
@@ -638,12 +650,12 @@ class AdvancedPacingOptimizer:
             w_prime_percent = round((w_prime_current / self.w_prime_max) * 100.0, 1)
             glycogen_percent = round((internal_glycogen_kcal / self.initial_glycogen_kcal) * 100.0, 1) if self.initial_glycogen_kcal > 0 else 0.0
             effective_ftp_percent = round((current_ftp / self.initial_ftp) * 100.0, 1) if self.initial_ftp > 0 else 100.0
-            dist_km_val = round(row['distance_km'], 2)
+            dist_km_val = round(dist_kms[i_pos], 2)
             
             raw_points.append({
                 'index': idx,
-                'lat': round(row['latitude'], 5) if 'latitude' in row else 0.0,
-                'lon': round(row['longitude'], 5) if 'longitude' in row else 0.0,
+                'lat': round(lats[i_pos], 5) if lats is not None else 0.0,
+                'lon': round(lons[i_pos], 5) if lons is not None else 0.0,
                 'ele': round(ele_m, 1),
                 'dist_km': dist_km_val,
                 'distance_km': dist_km_val,
@@ -743,20 +755,26 @@ class AdvancedPacingOptimizer:
                 'pct_ftp': round((target_watt / self.initial_ftp) * 100.0, 1)
             }])
 
+        slopes_arr = df_raw['slope'].to_numpy(dtype=float)
+        eles_arr = df_raw['ele'].to_numpy(dtype=float)
+        dist_km_arr = df_raw['dist_km'].to_numpy(dtype=float)
+        dur_sec_arr = df_raw['duration_sec'].to_numpy(dtype=float)
+        power_arr = df_raw['target_power'].to_numpy(dtype=float)
+
         # 1. Topologische Anstiegsblöcke identifizieren (inkl. kurzer Rampen >= 10m Gain)
         climb_blocks = []
         in_c = False
         start_c = 0
         for i in range(n):
-            slp = df_raw['slope'].iloc[i]
+            slp = slopes_arr[i]
             if not in_c and slp >= 2.5:
                 in_c = True
                 start_c = i
             elif in_c and slp < 1.0:
                 in_c = False
-                gain = df_raw['ele'].iloc[i] - df_raw['ele'].iloc[start_c]
-                dist = (df_raw['dist_km'].iloc[i] - df_raw['dist_km'].iloc[start_c]) * 1000.0
-                avg_s = df_raw['slope'].iloc[start_c:i].mean()
+                gain = eles_arr[i] - eles_arr[start_c]
+                dist = (dist_km_arr[i] - dist_km_arr[start_c]) * 1000.0
+                avg_s = float(slopes_arr[start_c:i].mean()) if i > start_c else 0.0
                 # Signifikante Kletterrampe:
                 # - mind. 10m Höhengewinn (selbst bei nur 150-200m Länge)
                 # - oder mind. 8m Höhengewinn bei steilem Gefälle (>= 4%)
@@ -764,7 +782,7 @@ class AdvancedPacingOptimizer:
                 if (gain >= 10.0) or (gain >= 8.0 and avg_s >= 4.0) or (dist >= 180.0 and avg_s >= 4.0):
                     climb_blocks.append((start_c, i, 'CLIMB'))
         if in_c:
-            gain = df_raw['ele'].iloc[-1] - df_raw['ele'].iloc[start_c]
+            gain = eles_arr[-1] - eles_arr[start_c]
             if gain >= 8.0:
                 climb_blocks.append((start_c, n - 1, 'CLIMB'))
 
@@ -773,18 +791,18 @@ class AdvancedPacingOptimizer:
         in_d = False
         start_d = 0
         for i in range(n):
-            slp = df_raw['slope'].iloc[i]
+            slp = slopes_arr[i]
             if not in_d and slp <= -2.5:
                 in_d = True
                 start_d = i
             elif in_d and slp > -1.0:
                 in_d = False
-                drop = df_raw['ele'].iloc[start_d] - df_raw['ele'].iloc[i]
-                dur = df_raw['duration_sec'].iloc[start_d:i].sum()
+                drop = eles_arr[start_d] - eles_arr[i]
+                dur = float(dur_sec_arr[start_d:i].sum())
                 if drop >= 15.0 or (drop >= 8.0 and dur >= 45.0):
                     descent_blocks.append((start_d, i, 'DESCENT'))
         if in_d:
-            drop = df_raw['ele'].iloc[start_d] - df_raw['ele'].iloc[-1]
+            drop = eles_arr[start_d] - eles_arr[-1]
             if drop >= 10.0:
                 descent_blocks.append((start_d, n - 1, 'DESCENT'))
 
@@ -804,21 +822,22 @@ class AdvancedPacingOptimizer:
         for idx_b in range(len(sorted_boundaries) - 1):
             i_start = sorted_boundaries[idx_b]
             i_end = sorted_boundaries[idx_b + 1]
-            chunk = df_raw.iloc[i_start:i_end]
-            if chunk.empty:
+            if i_end <= i_start:
                 continue
             
-            dur_s = chunk['duration_sec'].sum()
-            gain = df_raw['ele'].iloc[i_end] - df_raw['ele'].iloc[i_start]
-            avg_w = (chunk['target_power'] * chunk['duration_sec']).sum() / dur_s if dur_s > 0 else chunk['target_power'].mean()
-            dist_m = (df_raw['dist_km'].iloc[i_end] - df_raw['dist_km'].iloc[i_start]) * 1000.0
+            dur_slice = dur_sec_arr[i_start:i_end]
+            pow_slice = power_arr[i_start:i_end]
+            dur_s = float(dur_slice.sum())
+            gain = float(eles_arr[i_end] - eles_arr[i_start])
+            avg_w = float((pow_slice * dur_slice).sum() / dur_s) if dur_s > 0 else float(pow_slice.mean())
+            dist_m = float((dist_km_arr[i_end] - dist_km_arr[i_start]) * 1000.0)
             avg_s = (gain / max(1.0, dist_m)) * 100.0
             
             raw_segments.append({
                 'start_idx': i_start,
                 'end_idx': i_end,
-                'start_km': df_raw['dist_km'].iloc[i_start],
-                'end_km': df_raw['dist_km'].iloc[i_end],
+                'start_km': float(dist_km_arr[i_start]),
+                'end_km': float(dist_km_arr[i_end]),
                 'dur_s': dur_s,
                 'avg_w': avg_w,
                 'gain_m': gain,

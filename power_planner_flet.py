@@ -53,10 +53,13 @@ except ImportError:
     np = None
 
 
-# App Version & Build Metadata
+# App Version & Build Metadata (geladen aus generierter _build_meta.py, damit Git sauber bleibt)
 APP_VERSION = "1.0.0"
-BUILD_NUMBER = "51"
-BUILD_TIMESTAMP = "2026-12-03 12:20:43"
+try:
+    from _build_meta import BUILD_NUMBER, BUILD_TIMESTAMP
+except ImportError:
+    BUILD_NUMBER = "dev"
+    BUILD_TIMESTAMP = "local"
 
 # Übersetzungs-Presets für Berggänge (kleinste Übersetzung) und Abfahrten (größte Übersetzung)
 GEAR_RATIOS_LOW = {
@@ -485,9 +488,12 @@ def get_settings_file_path() -> str:
         candidates.append(os.path.join(os.environ["PYTHON_USER_DATA_DIR"], "power_planner_settings.json"))
 
     home = os.path.expanduser("~")
-    docs = os.path.join(home, "Documents")
-    if os.path.isdir(docs):
-        candidates.append(os.path.join(docs, "power_planner_settings.json"))
+    docs_existing = os.path.join(home, "Documents", "power_planner_settings.json")
+    try:
+        if os.path.isfile(docs_existing):
+            candidates.append(docs_existing)
+    except Exception:
+        pass
 
     app_support = os.path.join(home, "Library", "Application Support", "PowerPlanner")
     candidates.append(os.path.join(app_support, "settings.json"))
@@ -1549,10 +1555,12 @@ async def main(page: ft.Page):
             ], spacing=8, run_spacing=8),
         ], spacing=10)
 
-    # Chart Controls
-    img_map = ft.Image(src=render_route_map(), fit=ft.BoxFit.CONTAIN, border_radius=8)
-    img_elevation = ft.Image(src=render_elevation_chart(), fit=ft.BoxFit.CONTAIN, border_radius=8)
-    img_energy = ft.Image(src=render_energy_chart(), fit=ft.BoxFit.CONTAIN, border_radius=8)
+    # Chart Controls (Lazy-initialisiert beim Wechsel auf Tab 2 für schnellen App-Kaltstart)
+    _placeholder_png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+    img_map = ft.Image(src=_placeholder_png, fit=ft.BoxFit.CONTAIN, border_radius=8)
+    img_elevation = ft.Image(src=_placeholder_png, fit=ft.BoxFit.CONTAIN, border_radius=8)
+    img_energy = ft.Image(src=_placeholder_png, fit=ft.BoxFit.CONTAIN, border_radius=8)
+    state["charts_dirty"] = True
 
     # Interval DataTable Builder
     intervals_column = ft.Column(scroll=ft.ScrollMode.ADAPTIVE, spacing=8)
@@ -1651,15 +1659,13 @@ async def main(page: ft.Page):
                 elif state.get("elevation_source") == "cache":
                     show_snack(f"⚡ Höhendaten aus lokalem Cache geladen ({int(calc['pos_ele'])} Hm).", bgcolor=ft.Colors.TEAL_800, icon=ft.Icons.SAVED_SEARCH)
 
-            if route_changed or state.get("map_bytes") is None:
-                state["map_bytes"] = render_route_map()
-                img_map.src = state["map_bytes"]
-                
+            if route_changed:
+                state["map_bytes"] = None
+
             is_analysis_active = getattr(nav_bar, "selected_index", 0) == 1
             if is_analysis_active or force_charts:
-                if not route_changed:
-                    state["map_bytes"] = render_route_map()
-                    img_map.src = state["map_bytes"]
+                state["map_bytes"] = render_route_map()
+                img_map.src = state["map_bytes"]
                 img_elevation.src = render_elevation_chart()
                 img_energy.src = render_energy_chart()
                 intervals_column.controls = [build_intervals_table()]
@@ -4401,6 +4407,8 @@ async def main(page: ft.Page):
     initial_tab = int(os.environ.get("POWER_PLANNER_TAB", "0"))
     tab_swipe_state["active_idx"] = initial_tab
     if initial_tab == 1:
+        state["map_bytes"] = render_route_map()
+        img_map.src = state["map_bytes"]
         img_elevation.src = render_elevation_chart()
         img_energy.src = render_energy_chart()
         intervals_column.controls = [build_intervals_table()]
