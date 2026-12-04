@@ -61,670 +61,42 @@ except ImportError:
     BUILD_NUMBER = "dev"
     BUILD_TIMESTAMP = "local"
 
-# Übersetzungs-Presets für Berggänge (kleinste Übersetzung) und Abfahrten (größte Übersetzung)
-GEAR_RATIOS_LOW = {
-    "33/34": ("33 / 34 (0.97) — SRAM AXS Berg (z.B. 46/33 × 10-34)", 33.0 / 34.0),
-    "34/34": ("34 / 34 (1.00) — Shimano Compact Berg (34 × 34)", 34.0 / 34.0),
-    "30/34": ("30 / 34 (0.88) — Shimano GRX Subcompact (30 × 34)", 30.0 / 34.0),
-    "34/32": ("34 / 32 (1.06) — Shimano Compact Standard (34 × 32)", 34.0 / 32.0),
-    "36/30": ("36 / 30 (1.20) — Semi-Compact Berg (36 × 30)", 36.0 / 30.0),
-    "39/28": ("39 / 28 (1.39) — Klassisch Standard (39 × 28)", 39.0 / 28.0),
-    "38/44": ("38 / 44 (0.86) — 1x Gravel Berg (38 × 10-44)", 38.0 / 44.0),
-    "40/44": ("40 / 44 (0.91) — 1x Gravel Berg (40 × 10-44)", 40.0 / 44.0),
-}
-
-GEAR_RATIOS_HIGH = {
-    "46/10": ("46 / 10 (4.60) — SRAM AXS Allroad (46 × 10)", 46.0 / 10.0),
-    "48/10": ("48 / 10 (4.80) — SRAM AXS Road (48 × 10)", 48.0 / 10.0),
-    "50/10": ("50 / 10 (5.00) — SRAM AXS Aero (50 × 10)", 50.0 / 10.0),
-    "50/11": ("50 / 11 (4.55) — Shimano Compact (50 × 11)", 50.0 / 11.0),
-    "52/11": ("52 / 11 (4.73) — Shimano Semi-Compact (52 × 11)", 52.0 / 11.0),
-    "54/11": ("54 / 11 (4.91) — Shimano Pro / TT (54 × 11)", 54.0 / 11.0),
-    "40/10": ("40 / 10 (4.00) — 1x Gravel Speed (40 × 10)", 40.0 / 10.0),
-}
-
-
-
-# ==========================================
-# HELPER FUNCTIONS & NETWORK LOGIC
-# ==========================================
-
-def deg2num(lat_deg, lon_deg, zoom):
-    lat_rad = math.radians(lat_deg)
-    n = 2.0 ** zoom
-    xtile = int((lon_deg + 180.0) / 360.0 * n)
-    ytile = int((1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n)
-    return (xtile, ytile)
-
-
-def num2deg(xtile, ytile, zoom):
-    n = 2.0 ** zoom
-    lon_deg = xtile / n * 360.0 - 180.0
-    lat_rad = math.atan(math.sinh(math.pi * (1 - 2 * ytile / n)))
-    lat_deg = math.degrees(lat_rad)
-    return (lat_deg, lon_deg)
-
-
-_map_tile_cache = {}
-
-
-def fetch_map_background(min_lat, max_lat, min_lon, max_lon, zoom=None, is_dark=False):
-    try:
-        import urllib.request
-
-        # Dynamic zoom: target between 4 and 16 tiles for optimal sharpness and speed
-        if zoom is None:
-            for z in range(13, 6, -1):
-                x0, y0 = deg2num(max_lat, min_lon, z)
-                x1, y1 = deg2num(min_lat, max_lon, z)
-                if (abs(x1 - x0) + 1) * (abs(y1 - y0) + 1) <= 16:
-                    zoom = z
-                    break
-            if zoom is None:
-                zoom = 8
-
-        x0, y0 = deg2num(max_lat, min_lon, zoom)
-        x1, y1 = deg2num(min_lat, max_lon, zoom)
-
-        tile_w, tile_h = 256, 256
-        num_x = abs(x1 - x0) + 1
-        num_y = abs(y1 - y0) + 1
-
-        if num_x * num_y > 36 and zoom > 6:
-            return fetch_map_background(min_lat, max_lat, min_lon, max_lon, zoom - 1, is_dark)
-
-        combined = Image.new("RGB", (num_x * tile_w, num_y * tile_h))
-
-        # Free, high-performance basemap services without API key requirements:
-        # Dark: Esri World Dark Gray Base (clean dark canvas designed for GPS/data overlay)
-        # Light: Esri World Topo Map (shaded relief, mountains, contour elevations)
-        if is_dark:
-            base_url = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile"
-        else:
-            base_url = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile"
-
-        for i, x in enumerate(range(min(x0, x1), max(x0, x1) + 1)):
-            for j, y in enumerate(range(min(y0, y1), max(y0, y1) + 1)):
-                cache_key = (base_url, zoom, y, x)
-                if cache_key in _map_tile_cache:
-                    combined.paste(_map_tile_cache[cache_key], (i * tile_w, j * tile_h))
-                    continue
-
-                url = f"{base_url}/{zoom}/{y}/{x}"
-                req = urllib.request.Request(url, headers={"User-Agent": "PowerPlanner/2.0 (cycling-app)"})
-                try:
-                    with urllib.request.urlopen(req, timeout=3.0) as resp:
-                        tile_img = Image.open(io.BytesIO(resp.read())).convert("RGB")
-                        _map_tile_cache[cache_key] = tile_img
-                        combined.paste(tile_img, (i * tile_w, j * tile_h))
-                except Exception:
-                    # Fallback to OpenStreetMap standard tile server
-                    try:
-                        osm_url = f"https://tile.openstreetmap.org/{zoom}/{x}/{y}.png"
-                        osm_req = urllib.request.Request(osm_url, headers={"User-Agent": "PowerPlanner/2.0 (cycling-app)"})
-                        with urllib.request.urlopen(osm_req, timeout=3.0) as osm_resp:
-                            tile_img = Image.open(io.BytesIO(osm_resp.read())).convert("RGB")
-                            _map_tile_cache[cache_key] = tile_img
-                            combined.paste(tile_img, (i * tile_w, j * tile_h))
-                    except Exception:
-                        pass
-
-        nw_lat, nw_lon = num2deg(min(x0, x1), min(y0, y1), zoom)
-        se_lat, se_lon = num2deg(max(x0, x1) + 1, max(y0, y1) + 1, zoom)
-        extent = [nw_lon, se_lon, se_lat, nw_lat]
-        return combined, extent
-    except Exception:
-        return None, None
-
-
-KNOWN_PASSES = [
-    # Ötztaler & Tirol
-    (47.214, 11.020, "Kühtai"),
-    (47.006, 11.506, "Brenner"),
-    (46.840, 11.319, "Jaufenpass"),
-    (46.905, 11.097, "Timmelsjoch"),
-    (47.290, 10.651, "Hahntennjoch"),
-    (47.129, 10.209, "Arlbergpass"),
-    (47.157, 10.163, "Flexenpass"),
-    (47.280, 10.128, "Hochtannbergpass"),
-    (47.273, 9.907, "Faschinajoch"),
-    (46.918, 10.092, "Silvretta Bielerhöhe"),
-    (47.243, 12.122, "Gerlospass"),
-    (47.083, 12.843, "Großglockner"),
-    (47.472, 12.431, "Kitzbüheler Horn"),
-    (46.928, 10.938, "Ötztaler Gletscherstraße"),
-    # Dolomiten & Italien
-    (46.508, 11.767, "Sellajoch"),
-    (46.550, 11.809, "Grödnerjoch"),
-    (46.488, 11.812, "Pordoijoch"),
-    (46.520, 11.874, "Campolongo"),
-    (46.483, 12.054, "Passo Giau"),
-    (46.519, 12.009, "Falzarego"),
-    (46.528, 11.990, "Valparola"),
-    (46.529, 10.453, "Stilfser Joch"),
-    (46.346, 10.488, "Passo di Gavia"),
-    (46.248, 10.300, "Passo del Mortirolo"),
-    (46.260, 10.583, "Passo del Tonale"),
-    (46.457, 11.868, "Passo Fedaia"),
-    (46.617, 12.298, "Drei Zinnen"),
-    (46.480, 12.937, "Monte Zoncolan"),
-    (45.051, 7.054, "Colle delle Finestre"),
-    # Schweiz
-    (46.556, 8.568, "Gotthardpass"),
-    (46.572, 8.415, "Furkapass"),
-    (46.561, 8.337, "Grimselpass"),
-    (46.729, 8.448, "Sustenpass"),
-    (46.478, 8.385, "Nufenenpass"),
-    (46.659, 8.671, "Oberalppass"),
-    (46.868, 8.855, "Klausenpass"),
-    (46.584, 9.838, "Albulapass"),
-    (46.411, 10.024, "Berninapass"),
-    (46.750, 9.948, "Flüelapass"),
-    (46.473, 9.718, "Julierpass"),
-    (46.505, 9.330, "Splügenpass"),
-    (46.496, 9.171, "San Bernardino"),
-    (46.250, 8.033, "Simplonpass"),
-    # Frankreich & Pyrenäen
-    (45.064, 6.408, "Col du Galibier"),
-    (45.035, 6.428, "Col du Lautaret"),
-    (45.092, 6.069, "Alpe d'Huez"),
-    (45.435, 6.376, "Col de la Madeleine"),
-    (45.227, 6.204, "Col de la Croix de Fer"),
-    (45.240, 6.175, "Col du Glandon"),
-    (44.820, 6.735, "Col d'Izoard"),
-    (44.539, 6.703, "Col de Vars"),
-    (44.321, 6.807, "Cime de la Bonette"),
-    (45.417, 7.031, "Col de l'Iseran"),
-    (45.692, 6.690, "Cormet de Roselend"),
-    (44.174, 5.279, "Mont Ventoux"),
-    (42.908, 0.145, "Col du Tourmalet"),
-    (42.929, 0.334, "Col d'Aspin"),
-    (42.802, 0.453, "Col de Peyresourde"),
-    (42.955, -0.098, "Hautacam"),
-]
-
-
-def format_to_iso_duration(minutes):
-    total_seconds = int(float(minutes) * 60)
-    hours = total_seconds // 3600
-    minutes_rem = (total_seconds % 3600) // 60
-    seconds = total_seconds % 60
-    if hours > 0:
-        return f"{hours:02d}:{minutes_rem:02d}:{seconds:02d}"
-    return f"{minutes_rem:02d}:{seconds:02d}"
-
-
-def normalize_karoo_url(url):
-    url = url.strip()
-    if not url.startswith("http://") and not url.startswith("https://"):
-        url = "http://" + url
-    parsed = urlparse(url)
-    path = parsed.path
-    if not path or path == "/":
-        path = "/upload"
-    elif not path.endswith("/upload"):
-        path = path.rstrip("/") + "/upload"
-    return urlunparse((parsed.scheme, parsed.netloc, path, parsed.params, parsed.query, parsed.fragment))
-
-
-def push_to_karoo_http(url, json_str, target_filename, log_cb=None, max_retries=2, timeout=6):
-    import requests
-    logs = []
-
-    def emit(msg):
-        logs.append(msg)
-        if log_cb:
-            log_cb(msg)
-
-    normalized_url = normalize_karoo_url(url)
-    payload_bytes = json_str.encode("utf-8")
-    
-    emit(f"[{time.strftime('%H:%M:%S')}] 📥 Eingabe-URL: {url.strip()}")
-    emit(f"[{time.strftime('%H:%M:%S')}] 🎯 Ziel-Endpoint: {normalized_url}")
-    emit(f"[{time.strftime('%H:%M:%S')}] 📦 Datei: {target_filename} ({len(payload_bytes)/1024:.1f} KB)")
-    
-    for attempt in range(1, max_retries + 1):
-        try:
-            emit(f"[{time.strftime('%H:%M:%S')}] 📡 Sende HTTP POST (Versuch {attempt}/{max_retries}, Timeout: {timeout}s)...")
-            response = requests.post(
-                normalized_url,
-                data=payload_bytes,
-                headers={
-                    "Content-Type": "application/json; charset=utf-8",
-                    "X-Filename": target_filename,
-                    "Content-Length": str(len(payload_bytes))
-                },
-                timeout=timeout
-            )
-            emit(f"[{time.strftime('%H:%M:%S')}] 📥 Status-Code: {response.status_code}")
-            if response.text:
-                emit(f"[{time.strftime('%H:%M:%S')}] 📥 Server-Antwort: {response.text.strip()[:300]}")
-            
-            if response.status_code == 200:
-                emit(f"[{time.strftime('%H:%M:%S')}] ✅ Übertragung erfolgreich bestätigt!")
-                return True, f"HTTP 200 OK — {response.text.strip() or 'Erfolgreich übertragen'}", logs
-            else:
-                emit(f"[{time.strftime('%H:%M:%S')}] ⚠️ Server meldete Fehlercode {response.status_code}")
-                if attempt == max_retries:
-                    return False, f"Server meldete HTTP {response.status_code}: {response.text.strip()}", logs
-        except requests.exceptions.Timeout:
-            emit(f"[{time.strftime('%H:%M:%S')}] ⏱️ Timeout bei Versuch {attempt}: Karoo hat nach {timeout}s nicht geantwortet.")
-            if attempt == max_retries:
-                return False, "Zeitüberschreitung: Karoo hat nach mehreren Versuchen nicht geantwortet.", logs
-        except requests.exceptions.ConnectionError:
-            emit(f"[{time.strftime('%H:%M:%S')}] ❌ Verbindungsfehler bei Versuch {attempt}: Karoo nicht erreichbar.")
-            if attempt == max_retries:
-                return False, "Verbindungsfehler: Karoo unter dieser IP/Port nicht erreichbar.", logs
-        except Exception as e:
-            emit(f"[{time.strftime('%H:%M:%S')}] 💥 Unerwarteter Fehler: {e}")
-            return False, str(e), logs
-            
-        time.sleep(0.5)
-    return False, "Alle Übertragungsversuche fehlgeschlagen.", logs
-
-
-
-def push_to_karoo_adb(json_str, target_filename):
-    try:
-        subprocess.run(["adb", "shell", "mkdir", "-p", "/sdcard/PowerTracks/"], check=True, capture_output=True, text=True)
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
-            tmp.write(json_str)
-            tmp_path = tmp.name
-            
-        dest_path = f"/sdcard/PowerTracks/{target_filename}"
-        result = subprocess.run(["adb", "push", tmp_path, dest_path], capture_output=True, text=True, check=True)
-        os.remove(tmp_path)
-        return True, result.stdout.strip()
-    except subprocess.CalledProcessError as e:
-        return False, e.stderr.strip() or str(e)
-    except FileNotFoundError:
-        return False, "ADB wurde auf dem System nicht gefunden (nicht im PATH)."
-
-
-def decode_qr_image(file_path_or_bytes):
-    if zxingcpp:
-        try:
-            if isinstance(file_path_or_bytes, (bytes, bytearray)):
-                pil_img = Image.open(io.BytesIO(file_path_or_bytes))
-            elif isinstance(file_path_or_bytes, str):
-                pil_img = Image.open(file_path_or_bytes)
-            elif hasattr(file_path_or_bytes, "convert"):
-                pil_img = file_path_or_bytes
-            else:
-                pil_img = None
-                res = zxingcpp.read_barcode(file_path_or_bytes)
-                if res and res.text:
-                    return res.text.strip()
-
-            if pil_img is not None:
-                if pil_img.mode not in ("RGB", "RGBA", "L"):
-                    pil_img = pil_img.convert("RGB")
-                res = zxingcpp.read_barcode(pil_img)
-                if res and res.text:
-                    return res.text.strip()
-        except Exception:
-            pass
-
-    if cv2:
-        try:
-            cv_img = None
-            if isinstance(file_path_or_bytes, (bytes, bytearray)) and np is not None:
-                arr = np.frombuffer(file_path_or_bytes, np.uint8)
-                cv_img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-            elif isinstance(file_path_or_bytes, str):
-                cv_img = cv2.imread(file_path_or_bytes)
-            elif hasattr(file_path_or_bytes, "shape"):
-                cv_img = file_path_or_bytes
-            if cv_img is not None:
-                detector = cv2.QRCodeDetector()
-                data, _, _ = detector.detectAndDecode(cv_img)
-                if data:
-                    return data.strip()
-        except Exception:
-            pass
-
-    return None
-
-
-def resolve_path(p):
-    if not isinstance(p, str):
-        return p
-    if os.path.isabs(p) and os.path.exists(p):
-        return p
-    if os.path.exists(p):
-        return p
-    
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    candidate = os.path.join(script_dir, p)
-    if os.path.exists(candidate):
-        return candidate
-    candidate_base = os.path.join(script_dir, os.path.basename(p))
-    if os.path.exists(candidate_base):
-        return candidate_base
-
-    if hasattr(sys, '_MEIPASS'):
-        bundled = os.path.join(sys._MEIPASS, p)
-        if os.path.exists(bundled):
-            return bundled
-        bundled_base = os.path.join(sys._MEIPASS, os.path.basename(p))
-        if os.path.exists(bundled_base):
-            return bundled_base
-    return p
-
-
-def get_available_gpx_files():
-    files = []
-    search_dirs = ["."]
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    if script_dir not in search_dirs and os.path.exists(script_dir):
-        search_dirs.append(script_dir)
-    if hasattr(sys, '_MEIPASS') and sys._MEIPASS not in search_dirs:
-        search_dirs.append(sys._MEIPASS)
-    for base_dir in search_dirs:
-        for root, dirs, filenames in os.walk(base_dir):
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "pacing-env" and d != "__pycache__" and d != "build"]
-            for f in filenames:
-                if f.lower().endswith(".gpx"):
-                    name = os.path.basename(f)
-                    if name not in files:
-                        files.append(name)
-    return sorted(files)
-
-
-# ==========================================
-# USER PREFERENCES & PERSISTENT STORAGE
-# ==========================================
-
-DEFAULT_RIDER_SETTINGS = {
-    "initial_ftp": 310,
-    "w_prime": 20000,
-    "rider_w": 76.0,
-}
-
-DEFAULT_BIKE_SETTINGS = {
-    "bike_w": 8.0,
-    "lowest_gear_key": "33/34",
-    "highest_gear_key": "46/10",
-    "min_climb_cadence": 75.0,
-    "max_pedal_cadence": 105.0,
-}
-
-DEFAULT_STRATEGY_SETTINGS = {
-    "carbs_per_hour": 90,
-    "target_f": 0.82,
-    "pacing_mode": "dynamic",
-    "gpx_path": "oetztaler_route.gpx",
-    "language": "de",
-}
-
-DEFAULT_SYNC_SETTINGS = {
-    "karoo_ip": "",
-    "karoo_token": "",
-    "hh_token": "",
-    "hh_refresh_token": "",
-    "hh_user_id": "",
-    "hh_email": "",
-    "hh_auto_sync": True,
-}
-
-DEFAULT_SETTINGS = {
-    **DEFAULT_RIDER_SETTINGS,
-    **DEFAULT_BIKE_SETTINGS,
-    **DEFAULT_STRATEGY_SETTINGS,
-    **DEFAULT_SYNC_SETTINGS,
-}
-
-
-def get_settings_file_path() -> str:
-    """Returns the persistent file path for storing user settings across platforms."""
-    if "POWER_PLANNER_SETTINGS_FILE" in os.environ and os.environ["POWER_PLANNER_SETTINGS_FILE"]:
-        return os.environ["POWER_PLANNER_SETTINGS_FILE"]
-
-    candidates = []
-    if "FLET_APP_STORAGE_DATA" in os.environ and os.environ["FLET_APP_STORAGE_DATA"]:
-        candidates.append(os.path.join(os.environ["FLET_APP_STORAGE_DATA"], "power_planner_settings.json"))
-
-    if "PYTHON_USER_DATA_DIR" in os.environ and os.environ["PYTHON_USER_DATA_DIR"]:
-        candidates.append(os.path.join(os.environ["PYTHON_USER_DATA_DIR"], "power_planner_settings.json"))
-
-    home = os.path.expanduser("~")
-    docs_existing = os.path.join(home, "Documents", "power_planner_settings.json")
-    try:
-        if os.path.isfile(docs_existing):
-            candidates.append(docs_existing)
-    except Exception:
-        pass
-
-    app_support = os.path.join(home, "Library", "Application Support", "PowerPlanner")
-    candidates.append(os.path.join(app_support, "settings.json"))
-
-    config_dir = os.path.join(home, ".config", "power_planner")
-    candidates.append(os.path.join(config_dir, "settings.json"))
-
-    candidates.append(os.path.join(home, ".power_planner_settings.json"))
-    candidates.append(os.path.join(tempfile.gettempdir(), "power_planner_settings.json"))
-
-    for path in candidates:
-        try:
-            d = os.path.dirname(path)
-            if d and not os.path.exists(d):
-                os.makedirs(d, exist_ok=True)
-            with open(path, "a", encoding="utf-8"):
-                pass
-            return path
-        except Exception:
-            continue
-
-    return os.path.join(tempfile.gettempdir(), "power_planner_settings.json")
-
-
-def load_settings() -> dict:
-    """Loads saved settings from persistent storage."""
-    path = get_settings_file_path()
-    try:
-        if os.path.isfile(path):
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    return data
-    except Exception as e:
-        print(f"[PowerPlanner] Settings load notice ({path}): {e}")
-    return {}
-
-
-def save_settings(state: dict) -> bool:
-    """Saves current sliders, dropdowns and settings into persistent storage, separated into profile groups."""
-    path = get_settings_file_path()
-    try:
-        d = os.path.dirname(path)
-        if d and not os.path.exists(d):
-            os.makedirs(d, exist_ok=True)
-
-        rider_data = {
-            "initial_ftp": int(state.get("initial_ftp", DEFAULT_RIDER_SETTINGS["initial_ftp"])),
-            "w_prime": int(state.get("w_prime", DEFAULT_RIDER_SETTINGS["w_prime"])),
-            "rider_w": round(float(state.get("rider_w", DEFAULT_RIDER_SETTINGS["rider_w"])), 1),
-        }
-        bike_data = {
-            "bike_w": round(float(state.get("bike_w", DEFAULT_BIKE_SETTINGS["bike_w"])), 1),
-            "lowest_gear_key": str(state.get("lowest_gear_key", DEFAULT_BIKE_SETTINGS["lowest_gear_key"])),
-            "highest_gear_key": str(state.get("highest_gear_key", DEFAULT_BIKE_SETTINGS["highest_gear_key"])),
-            "min_climb_cadence": round(float(state.get("min_climb_cadence", DEFAULT_BIKE_SETTINGS["min_climb_cadence"])), 1),
-            "max_pedal_cadence": round(float(state.get("max_pedal_cadence", DEFAULT_BIKE_SETTINGS["max_pedal_cadence"])), 1),
-        }
-        strategy_data = {
-            "carbs_per_hour": int(state.get("carbs_per_hour", DEFAULT_STRATEGY_SETTINGS["carbs_per_hour"])),
-            "target_f": round(float(state.get("target_f", DEFAULT_STRATEGY_SETTINGS["target_f"])), 2),
-            "pacing_mode": str(state.get("pacing_mode", DEFAULT_STRATEGY_SETTINGS["pacing_mode"])),
-            "gpx_path": str(state.get("gpx_path", DEFAULT_STRATEGY_SETTINGS["gpx_path"])),
-            "language": str(state.get("language", DEFAULT_STRATEGY_SETTINGS["language"])),
-        }
-        sync_data = {
-            "karoo_ip": str(state.get("karoo_ip", "")),
-            "karoo_token": str(state.get("karoo_token", "")),
-            "hh_token": str(state.get("hh_token", "")),
-            "hh_refresh_token": str(state.get("hh_refresh_token", "")),
-            "hh_user_id": str(state.get("hh_user_id", "")),
-            "hh_email": str(state.get("hh_email", "")),
-            "hh_auto_sync": bool(state.get("hh_auto_sync", True)),
-        }
-
-        # Sowohl strukturierte Profilgruppen (für zukünftige Multi-Profile)
-        # als auch flache Keys für 100%ige Abwärtskompatibilität
-        data = {
-            "rider": rider_data,
-            "bike": bike_data,
-            "strategy": strategy_data,
-            "sync": sync_data,
-            **rider_data,
-            **bike_data,
-            **strategy_data,
-            **sync_data,
-        }
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        return True
-    except Exception as e:
-        print(f"[PowerPlanner] Settings save notice ({path}): {e}")
-        return False
-
-
-def apply_settings(state: dict, saved: dict):
-    """Safely updates state with loaded persistent values (supports grouped and flat formats)."""
-    if not isinstance(saved, dict):
-        return
-
-    # Extrahiere Gruppen falls vorhanden, sonst flach
-    rider_src = saved.get("rider") if isinstance(saved.get("rider"), dict) else saved
-    bike_src = saved.get("bike") if isinstance(saved.get("bike"), dict) else saved
-    strat_src = saved.get("strategy") if isinstance(saved.get("strategy"), dict) else saved
-    sync_src = saved.get("sync") if isinstance(saved.get("sync"), dict) else saved
-
-    if "initial_ftp" in rider_src and isinstance(rider_src["initial_ftp"], (int, float)) and 100 <= rider_src["initial_ftp"] <= 500:
-        state["initial_ftp"] = int(rider_src["initial_ftp"])
-    if "w_prime" in rider_src and isinstance(rider_src["w_prime"], (int, float)) and 10000 <= rider_src["w_prime"] <= 30000:
-        state["w_prime"] = int(rider_src["w_prime"])
-    if "rider_w" in rider_src and isinstance(rider_src["rider_w"], (int, float)) and 40.0 <= rider_src["rider_w"] <= 130.0:
-        state["rider_w"] = round(float(rider_src["rider_w"]), 1)
-
-    if "bike_w" in bike_src and isinstance(bike_src["bike_w"], (int, float)) and 5.0 <= bike_src["bike_w"] <= 20.0:
-        state["bike_w"] = round(float(bike_src["bike_w"]), 1)
-    if "lowest_gear_key" in bike_src and bike_src["lowest_gear_key"] in GEAR_RATIOS_LOW:
-        state["lowest_gear_key"] = bike_src["lowest_gear_key"]
-        state["lowest_gear_ratio"] = GEAR_RATIOS_LOW[bike_src["lowest_gear_key"]][1]
-    if "highest_gear_key" in bike_src and bike_src["highest_gear_key"] in GEAR_RATIOS_HIGH:
-        state["highest_gear_key"] = bike_src["highest_gear_key"]
-        state["highest_gear_ratio"] = GEAR_RATIOS_HIGH[bike_src["highest_gear_key"]][1]
-    if "min_climb_cadence" in bike_src and isinstance(bike_src["min_climb_cadence"], (int, float)) and 60.0 <= bike_src["min_climb_cadence"] <= 90.0:
-        state["min_climb_cadence"] = round(float(bike_src["min_climb_cadence"]), 1)
-    if "max_pedal_cadence" in bike_src and isinstance(bike_src["max_pedal_cadence"], (int, float)) and 90.0 <= bike_src["max_pedal_cadence"] <= 125.0:
-        state["max_pedal_cadence"] = round(float(bike_src["max_pedal_cadence"]), 1)
-
-    if "carbs_per_hour" in strat_src and isinstance(strat_src["carbs_per_hour"], (int, float)) and 20 <= strat_src["carbs_per_hour"] <= 120:
-        state["carbs_per_hour"] = int(strat_src["carbs_per_hour"])
-    if "target_f" in strat_src and isinstance(strat_src["target_f"], (int, float)) and 0.60 <= strat_src["target_f"] <= 1.00:
-        state["target_f"] = round(float(strat_src["target_f"]), 2)
-    if "pacing_mode" in strat_src and strat_src["pacing_mode"] in ("dynamic", "steady"):
-        state["pacing_mode"] = strat_src["pacing_mode"]
-    if "language" in strat_src and strat_src["language"] in SUPPORTED_LANGUAGES:
-        state["language"] = strat_src["language"]
-        set_language(state["language"])
-    elif "language" in saved and saved["language"] in SUPPORTED_LANGUAGES:
-        state["language"] = saved["language"]
-        set_language(state["language"])
-    if "gpx_path" in strat_src and isinstance(strat_src["gpx_path"], str) and strat_src["gpx_path"]:
-        resolved = resolve_path(strat_src["gpx_path"])
-        if resolved and os.path.exists(resolved):
-            state["gpx_path"] = strat_src["gpx_path"]
-            state["base_filename"] = os.path.splitext(os.path.basename(strat_src["gpx_path"]))[0]
-
-    if "karoo_ip" in sync_src and isinstance(sync_src["karoo_ip"], str):
-        state["karoo_ip"] = sync_src["karoo_ip"]
-    if "karoo_token" in sync_src and isinstance(sync_src["karoo_token"], str):
-        state["karoo_token"] = sync_src["karoo_token"]
-    if "hh_token" in sync_src and isinstance(sync_src["hh_token"], str):
-        state["hh_token"] = sync_src["hh_token"]
-    if "hh_refresh_token" in sync_src and isinstance(sync_src["hh_refresh_token"], str):
-        state["hh_refresh_token"] = sync_src["hh_refresh_token"]
-    if "hh_user_id" in sync_src and isinstance(sync_src["hh_user_id"], str):
-        state["hh_user_id"] = sync_src["hh_user_id"]
-    if "hh_email" in sync_src and isinstance(sync_src["hh_email"], str):
-        state["hh_email"] = sync_src["hh_email"]
-    if "hh_auto_sync" in sync_src and isinstance(sync_src["hh_auto_sync"], bool):
-        state["hh_auto_sync"] = sync_src["hh_auto_sync"]
-
-
-def is_mobile_device(page=None) -> bool:
-    """Detects whether the app is running on a mobile device (iOS / Android) or mobile portrait viewport."""
-    flet_platform = (os.environ.get("FLET_PLATFORM") or "").lower()
-    if (
-        flet_platform in ("ios", "ipados", "android")
-        or sys.platform in ("ios", "android")
-        or "ANDROID_DATA" in os.environ
-    ):
-        return True
-    if page is not None:
-        plat = getattr(page, "platform", None)
-        if plat is not None:
-            plat_str = str(getattr(plat, "value", plat)).lower()
-            if "ios" in plat_str or "android" in plat_str:
-                return True
-        w = getattr(page, "width", None)
-        h = getattr(page, "height", None)
-        if isinstance(w, (int, float)) and isinstance(h, (int, float)) and 0 < w < h and w <= 600:
-            return True
-    return False
-
-
-def rotate_base64_image(b64_str: str, degrees: int = 90) -> str:
-    """Rotates a base64-encoded PNG image by the specified degrees (90 = 90° clockwise) so pixel dimensions swap."""
-    if not b64_str or (degrees % 360) == 0:
-        return b64_str
-    try:
-        raw_bytes = base64.b64decode(b64_str)
-        with Image.open(io.BytesIO(raw_bytes)) as img:
-            deg = degrees % 360
-            if deg == 90:
-                rotated = img.transpose(Image.Transpose.ROTATE_270)
-            elif deg == 180:
-                rotated = img.transpose(Image.Transpose.ROTATE_180)
-            elif deg == 270:
-                rotated = img.transpose(Image.Transpose.ROTATE_90)
-            else:
-                rotated = img.rotate(-deg, expand=True)
-            buf = io.BytesIO()
-            rotated.save(buf, format="PNG")
-            return base64.b64encode(buf.getvalue()).decode("utf-8")
-    except Exception:
-        return b64_str
-
-
-def power_to_zone_color(target_watt: float, ftp: float) -> str:
-    """Maps a suggested power value (Watts) relative to FTP into its high-contrast Coggan zone hex color."""
-    ftp_ref = max(1.0, float(ftp))
-    pct = (float(target_watt) / ftp_ref) * 100.0
-    if pct < 55.0:
-        return "#64748B"  # Z1 Recovery / Coasting (Slate)
-    elif pct < 75.0:
-        return "#0284C7"  # Z2 Endurance (Sky Blue)
-    elif pct < 90.0:
-        return "#16A34A"  # Z3 Tempo (Emerald Green)
-    elif pct < 105.0:
-        return "#F59E0B"  # Z4 Threshold (Amber)
-    elif pct < 120.0:
-        return "#EA580C"  # Z5 VO2Max (Orange)
-    else:
-        return "#DC2626"  # Z6 Anaerobic (Crimson Red)
-
-
-def compute_route_segment_colors(powers, ftp: float) -> list[str]:
-    """Computes the per-segment Coggan zone color list for a sequence of point power values."""
-    arr = np.asarray(powers, dtype=float)
-    if len(arr) < 2:
-        return []
-    seg_powers = 0.5 * (arr[:-1] + arr[1:])
-    return [power_to_zone_color(p, ftp) for p in seg_powers]
-
+from charts import (
+    KNOWN_PASSES,
+    _map_tile_cache,
+    build_elevation_chart,
+    build_energy_chart,
+    build_route_map_chart,
+    compute_route_segment_colors,
+    deg2num,
+    fetch_map_background,
+    num2deg,
+    power_to_zone_color,
+    rotate_base64_image,
+)
+from karoo_sync import (
+    decode_qr_image,
+    format_to_iso_duration,
+    normalize_karoo_url,
+    push_to_karoo_adb,
+    push_to_karoo_http,
+)
+from settings_store import (
+    DEFAULT_BIKE_SETTINGS,
+    DEFAULT_RIDER_SETTINGS,
+    DEFAULT_SETTINGS,
+    DEFAULT_STRATEGY_SETTINGS,
+    DEFAULT_SYNC_SETTINGS,
+    GEAR_RATIOS_HIGH,
+    GEAR_RATIOS_LOW,
+    apply_settings,
+    get_available_gpx_files,
+    get_settings_file_path,
+    is_mobile_device,
+    load_settings,
+    resolve_path,
+    save_settings,
+)
 
 
 # ==========================================
@@ -948,336 +320,43 @@ async def main(page: ft.Page):
     def render_route_map(fullscreen: bool = False):
         if not state["calc"] or state["df_route"] is None:
             return ""
-        df_route = state["df_route"]
-        if 'latitude' not in df_route.columns or 'longitude' not in df_route.columns:
-            return ""
-
-        min_lat, max_lat = df_route['latitude'].min(), df_route['latitude'].max()
-        min_lon, max_lon = df_route['longitude'].min(), df_route['longitude'].max()
-
-        # Always use the light topographic map as requested, even in dark mode
-        bg_img, extent = fetch_map_background(min_lat, max_lat, min_lon, max_lon, zoom=None, is_dark=False)
-
-        fig_size = (10, 5.5) if fullscreen else (10, 5.2)
-        fig_dpi = 140 if fullscreen else 110
-        fig = plt.figure(figsize=fig_size, dpi=fig_dpi)
-        ax = fig.add_axes([0, 0, 1, 1])
-        fig.patch.set_facecolor('#FFFFFF')
-        ax.set_facecolor('#F8FAFC')
-
-        if bg_img and extent:
-            ax.imshow(bg_img, extent=extent, aspect='equal', origin='upper')
-
-        # High-contrast route line (white halo + power-zone colorized segments)
-        lons = df_route['longitude'].values
-        lats = df_route['latitude'].values
-        ax.plot(lons, lats, color='#FFFFFF', linewidth=5.2, alpha=0.92, solid_capstyle='round', solid_joinstyle='round', zorder=3)
-
-        df_raw = state["calc"].get("df_raw") if state.get("calc") else None
-        ftp_val = float(state.get("initial_ftp", 250))
-        if df_raw is not None and "target_power" in df_raw.columns and len(df_raw) == len(lons) and len(lons) >= 2:
-            from matplotlib.collections import LineCollection
-            from matplotlib.lines import Line2D
-
-            powers = df_raw['target_power'].values
-            seg_colors = compute_route_segment_colors(powers, ftp_val)
-            points = np.column_stack([lons, lats]).reshape(-1, 1, 2)
-            segments = np.concatenate([points[:-1], points[1:]], axis=1)
-            lc = LineCollection(
-                segments,
-                colors=seg_colors,
-                linewidths=3.2,
-                alpha=0.96,
-                capstyle='round',
-                joinstyle='round',
-                zorder=4,
-            )
-            ax.add_collection(lc)
-
-            if not fullscreen:
-                ftp_int = int(round(ftp_val))
-                legend_items = [
-                    Line2D([0], [0], color="#64748B", lw=4, label=f"Z1 <{int(ftp_int * 0.55)}W"),
-                    Line2D([0], [0], color="#0284C7", lw=4, label=f"Z2 {int(ftp_int * 0.55)}–{int(ftp_int * 0.75)}W"),
-                    Line2D([0], [0], color="#16A34A", lw=4, label=f"Z3 {int(ftp_int * 0.75)}–{int(ftp_int * 0.90)}W"),
-                    Line2D([0], [0], color="#F59E0B", lw=4, label=f"Z4 {int(ftp_int * 0.90)}–{int(ftp_int * 1.05)}W"),
-                    Line2D([0], [0], color="#EA580C", lw=4, label=f"Z5 {int(ftp_int * 1.05)}–{int(ftp_int * 1.20)}W"),
-                    Line2D([0], [0], color="#DC2626", lw=4, label=f"Z6 >{int(ftp_int * 1.20)}W"),
-                ]
-                leg = ax.legend(
-                    handles=legend_items,
-                    title=t("chart.map_power_legend"),
-                    loc="upper center",
-                    bbox_to_anchor=(0.5, -0.015),
-                    ncol=3,
-                    fontsize=11,
-                    title_fontsize=11.5,
-                    frameon=True,
-                    facecolor="#FFFFFF",
-                    edgecolor="#CBD5E1",
-                    framealpha=0.95,
-                    handlelength=1.6,
-                    columnspacing=1.2,
-                    borderpad=0.5,
-                )
-                leg.set_zorder(10)
-        else:
-            ax.plot(lons, lats, color='#D97706', linewidth=2.8, alpha=0.95, zorder=4)
-
-        # Automatic detection and annotation of significant mountain passes
-        if 'elevation' in df_route.columns and (df_route['elevation'].max() - df_route['elevation'].min() > 80):
-            elev = df_route['elevation'].values
-            n_pts = len(elev)
-            w = max(5, n_pts // 100)
-            smooth = pd.Series(elev).rolling(window=w, center=True).mean().bfill().ffill().values
-            min_prom = max(120.0, (elev.max() - elev.min()) * 0.12)
-            min_dist = max(10, n_pts // 25)
-
-            candidates = [i for i in range(1, n_pts - 1) if smooth[i] > smooth[i - 1] and smooth[i] >= smooth[i + 1]]
-            peak_indices = []
-            for idx in sorted(candidates, key=lambda i: smooth[i], reverse=True):
-                if any(abs(idx - chosen) < min_dist for chosen in peak_indices):
-                    continue
-                start = max(0, idx - min_dist)
-                end = min(n_pts, idx + min_dist)
-                if smooth[idx] - np.min(smooth[start:end]) >= min_prom:
-                    peak_indices.append(idx)
-            peak_indices.sort()
-
-            span_lon = max_lon - min_lon
-            for p_idx in peak_indices:
-                plat = df_route.iloc[p_idx]['latitude']
-                plon = df_route.iloc[p_idx]['longitude']
-                pele = df_route.iloc[p_idx]['elevation']
-
-                pass_name = None
-                for k_lat, k_lon, k_name in KNOWN_PASSES:
-                    if (plat - k_lat) ** 2 + (plon - k_lon) ** 2 < 0.04 ** 2:
-                        pass_name = k_name
-                        break
-
-                ele_str = f"{int(round(pele)):,}".replace(',', '.')
-                label = f"▲ {pass_name} ({ele_str} m)" if pass_name else f"▲ {ele_str} m"
-
-                # Smart horizontal alignment to avoid clipping near map edges
-                if span_lon > 0 and plon > max_lon - span_lon * 0.15:
-                    ha, offset = 'right', (-10, 10)
-                elif span_lon > 0 and plon < min_lon + span_lon * 0.15:
-                    ha, offset = 'left', (10, 10)
-                else:
-                    ha, offset = 'center', (0, 12)
-
-                ax.scatter(plon, plat, color='#EA580C', s=55, zorder=7, edgecolors='#FFFFFF', linewidths=1.8)
-                ax.annotate(
-                    label,
-                    xy=(plon, plat),
-                    xytext=offset,
-                    textcoords='offset points',
-                    fontsize=8.5,
-                    fontweight='bold',
-                    color='#9A3412',
-                    ha=ha,
-                    va='bottom',
-                    zorder=8,
-                    bbox=dict(boxstyle='round,pad=0.35', facecolor='#FFFFFF', edgecolor='#FB923C', alpha=0.92, linewidth=1.2)
-                )
-
-        # Start and Ziel badges
-        s_lon, s_lat = df_route['longitude'].iloc[0], df_route['latitude'].iloc[0]
-        e_lon, e_lat = df_route['longitude'].iloc[-1], df_route['latitude'].iloc[-1]
-        is_loop = ((s_lon - e_lon) ** 2 + (s_lat - e_lat) ** 2) < 0.015 ** 2
-
-        if is_loop:
-            ax.scatter(s_lon, s_lat, color='#059669', s=70, zorder=7, edgecolors='#FFFFFF', linewidths=2.0)
-            ax.annotate(
-                'Start / Ziel',
-                xy=(s_lon, s_lat),
-                xytext=(14, 0),
-                textcoords='offset points',
-                fontsize=9,
-                fontweight='bold',
-                color='#065F46',
-                ha='left',
-                va='center',
-                zorder=8,
-                bbox=dict(boxstyle='round,pad=0.35', facecolor='#ECFDF5', edgecolor='#10B981', alpha=0.95, linewidth=1.2)
-            )
-        else:
-            ax.scatter(s_lon, s_lat, color='#059669', s=70, zorder=7, edgecolors='#FFFFFF', linewidths=2.0)
-            ax.annotate('Start', xy=(s_lon, s_lat), xytext=(12, 0), textcoords='offset points', fontsize=9, fontweight='bold', color='#065F46', ha='left', va='center', zorder=8, bbox=dict(boxstyle='round,pad=0.3', facecolor='#ECFDF5', edgecolor='#10B981', alpha=0.95, linewidth=1.2))
-            ax.scatter(e_lon, e_lat, color='#DC2626', s=70, zorder=7, edgecolors='#FFFFFF', linewidths=2.0)
-            ax.annotate('Ziel', xy=(e_lon, e_lat), xytext=(12, 0), textcoords='offset points', fontsize=9, fontweight='bold', color='#991B1B', ha='left', va='center', zorder=8, bbox=dict(boxstyle='round,pad=0.3', facecolor='#FEF2F2', edgecolor='#EF4444', alpha=0.95, linewidth=1.2))
-
-        # View boundaries with comfortable margin
-        pad_lon = (max_lon - min_lon) * 0.06 if max_lon > min_lon else 0.02
-        pad_lat = (max_lat - min_lat) * 0.08 if max_lat > min_lat else 0.02
-        ax.set_xlim(min_lon - pad_lon, max_lon + pad_lon)
-        ax.set_ylim(min_lat - pad_lat, max_lat + pad_lat)
-
-        # Discreet attribution
-        ax.text(0.012, 0.015, '© Esri Topo · OpenStreetMap', transform=ax.transAxes, color='#4B5563', fontsize=7.5, alpha=0.75, zorder=9, bbox=dict(boxstyle='round,pad=0.25', facecolor='#FFFFFF', edgecolor='none', alpha=0.65))
-
-        # Borderless, clean card presentation without coordinate frames
-        ax.set_axis_off()
-
-        buf = io.BytesIO()
-        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0, facecolor=fig.get_facecolor())
-        plt.close(fig)
-        png_bytes = buf.getvalue()
-
-        if fullscreen:
-            x0, x1 = min_lon - pad_lon, max_lon + pad_lon
-            y0, y1 = min_lat - pad_lat, max_lat + pad_lat
-            u_arr = (lons - x0) / max(1e-9, (x1 - x0))
-            v_arr = (y1 - lats) / max(1e-9, (y1 - y0))
-            dist_arr = df_route['distance_km'].values.astype(float) if 'distance_km' in df_route.columns else np.zeros(len(lons))
-            power_arr = (
-                df_raw['target_power'].values.astype(float)
-                if (df_raw is not None and 'target_power' in df_raw.columns and len(df_raw) == len(lons))
-                else np.zeros(len(lons))
-            )
-            with Image.open(io.BytesIO(png_bytes)) as _im:
-                unrot_w, unrot_h = _im.size
-            state["fullscreen_map_meta"] = {
-                "unrot_w": unrot_w,
-                "unrot_h": unrot_h,
-                "u": u_arr,
-                "v": v_arr,
-                "dist_km": dist_arr,
-                "power_w": power_arr,
-            }
-
-        return base64.b64encode(png_bytes).decode('utf-8')
+        df_raw = state["calc"].get("df_raw")
+        b64, meta = build_route_map_chart(
+            state["df_route"],
+            df_raw=df_raw,
+            ftp_val=float(state.get("initial_ftp", 250)),
+            fullscreen=fullscreen,
+            tile_fetcher=fetch_map_background,
+        )
+        if fullscreen and meta is not None:
+            state["fullscreen_map_meta"] = meta
+        return b64
 
     def render_elevation_chart(fullscreen: bool = False):
-        if not state["calc"]:
+        if not state["calc"] or state["df_route"] is None:
             return ""
-        df_raw = state["calc"]["df_raw"]
-        df_route = state["df_route"]
-        
-        is_dark = page.theme_mode == ft.ThemeMode.DARK
-        bg_color = '#18181B' if is_dark else '#FFFFFF'
-        plot_bg = '#1E1E24' if is_dark else '#F9FAFB'
-        text_color = '#E4E4E7' if is_dark else '#1F2937'
-        tick_color = '#A1A1AA' if is_dark else '#6B7280'
-        grid_color = '#333338' if is_dark else '#E5E7EB'
-
-        fig_size = (10, 5.5) if fullscreen else (10, 3.8)
-        fig_dpi = 140 if fullscreen else 100
-        fig, ax1 = plt.subplots(figsize=fig_size, dpi=fig_dpi)
-        fig.patch.set_facecolor(bg_color)
-        ax1.set_facecolor(plot_bg)
-
-        # Fast step-fill for target power (40x faster than individual bars)
-        ax1.fill_between(df_raw['distance_km'], df_raw['target_power'], step='mid', color='#F59E0B', alpha=0.55, label=t('chart.target_power_watt'), rasterized=True)
-        ax1.set_xlabel(t('chart.dist_km'), color=text_color, fontsize=11.5, fontweight='bold')
-        ax1.set_ylabel(t('chart.target_power_watt'), color='#F59E0B', fontsize=11.5, fontweight='bold')
-        ax1.tick_params(colors=tick_color, labelsize=10.5)
-        ax1.set_ylim(0, max(450, int(state["initial_ftp"] * 1.4)))
-        ax1.grid(True, linestyle='--', alpha=0.25, color=grid_color)
-
-        # Elevation profile
-        ax2 = ax1.twinx()
-        if 'elevation' in df_route.columns and not df_route['elevation'].isna().all():
-            y_ele = df_route['elevation']
-        else:
-            y_ele = (df_route['slope'] * (df_route['segment_len_m'] / 100.0)).cumsum() + 1377
-
-        ax2.plot(df_route['distance_km'], y_ele, color='#38BDF8', linewidth=2.0, label=t('chart.elevation_label'))
-        ax2.fill_between(df_route['distance_km'], y_ele, alpha=0.15, color='#38BDF8', rasterized=True)
-        ax2.set_ylabel(t('chart.elevation_m'), color='#38BDF8', fontsize=11.5, fontweight='bold')
-        ax2.tick_params(colors=tick_color, labelsize=10.5)
-
-        buf = io.BytesIO()
-        plt.tight_layout()
-        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0.1, facecolor=fig.get_facecolor())
-        png_bytes = buf.getvalue()
-
-        if fullscreen:
-            renderer = fig.canvas.get_renderer()
-            tb = fig.get_tightbbox(renderer).padded(0.1)
-            x0_px, y0_px = tb.x0 * fig.dpi, tb.y0 * fig.dpi
-            w_px, h_px = max(1.0, tb.width * fig.dpi), max(1.0, tb.height * fig.dpi)
-            dist_vals = df_raw['distance_km'].values.astype(float)
-            ele_vals = np.asarray(y_ele, dtype=float)
-            pts_disp = ax2.transData.transform(np.column_stack([dist_vals, ele_vals]))
-            u_arr = (pts_disp[:, 0] - x0_px) / w_px
-            v_arr = 1.0 - (pts_disp[:, 1] - y0_px) / h_px
-            state["fullscreen_elevation_meta"] = {
-                "unrot_w": int(round(w_px)),
-                "unrot_h": int(round(h_px)),
-                "u": u_arr,
-                "v": v_arr,
-                "dist_km": dist_vals,
-                "power_w": df_raw['target_power'].values.astype(float),
-                "elev_m": ele_vals,
-            }
-
-        plt.close(fig)
-        return base64.b64encode(png_bytes).decode('utf-8')
+        b64, meta = build_elevation_chart(
+            state["calc"]["df_raw"],
+            state["df_route"],
+            initial_ftp=float(state.get("initial_ftp", 250)),
+            is_dark=(page.theme_mode == ft.ThemeMode.DARK),
+            fullscreen=fullscreen,
+        )
+        if fullscreen and meta is not None:
+            state["fullscreen_elevation_meta"] = meta
+        return b64
 
     def render_energy_chart(fullscreen: bool = False):
         if not state["calc"]:
             return ""
-        df_raw = state["calc"]["df_raw"]
-
-        is_dark = page.theme_mode == ft.ThemeMode.DARK
-        bg_color = '#18181B' if is_dark else '#FFFFFF'
-        plot_bg = '#1E1E24' if is_dark else '#F9FAFB'
-        text_color = '#E4E4E7' if is_dark else '#1F2937'
-        tick_color = '#A1A1AA' if is_dark else '#6B7280'
-        grid_color = '#333338' if is_dark else '#E5E7EB'
-
-        fig_size = (10, 5.5) if fullscreen else (10, 3.4)
-        fig_dpi = 140 if fullscreen else 100
-        fig, ax = plt.subplots(figsize=fig_size, dpi=fig_dpi)
-        fig.patch.set_facecolor(bg_color)
-        ax.set_facecolor(plot_bg)
-
-        ax.plot(df_raw['distance_km'], df_raw['w_prime_pct'], color='#EF4444', linewidth=2.0, label=t("chart.w_prime_label"))
-        ax.plot(df_raw['distance_km'], df_raw['glycogen_pct'], color='#10B981', linewidth=2.2, linestyle='--', label=t('chart.glycogen_label'))
-        if 'effective_ftp_pct' in df_raw.columns:
-            ax.plot(df_raw['distance_km'], df_raw['effective_ftp_pct'], color='#A855F7', linewidth=1.8, linestyle='-.', label=t('chart.effective_ftp_label'))
-        
-        ax.set_xlabel(t('chart.dist_km'), color=text_color, fontsize=11.5, fontweight='bold')
-        ax.set_ylabel(t('chart.storage_pct'), color=text_color, fontsize=11.5, fontweight='bold')
-        ax.set_ylim(0, 105)
-        ax.tick_params(colors=tick_color, labelsize=10.5)
-        ax.grid(True, linestyle='--', alpha=0.25, color=grid_color)
-        ax.legend(facecolor=plot_bg, edgecolor=grid_color, labelcolor=text_color, loc='lower left', fontsize=11.5)
-
-        buf = io.BytesIO()
-        plt.tight_layout()
-        plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0.1, facecolor=fig.get_facecolor())
-        png_bytes = buf.getvalue()
-
-        if fullscreen:
-            renderer = fig.canvas.get_renderer()
-            tb = fig.get_tightbbox(renderer).padded(0.1)
-            x0_px, y0_px = tb.x0 * fig.dpi, tb.y0 * fig.dpi
-            w_px, h_px = max(1.0, tb.width * fig.dpi), max(1.0, tb.height * fig.dpi)
-            dist_vals = df_raw['distance_km'].values.astype(float)
-            gly_vals = df_raw['glycogen_pct'].values.astype(float)
-            pts_disp = ax.transData.transform(np.column_stack([dist_vals, gly_vals]))
-            u_arr = (pts_disp[:, 0] - x0_px) / w_px
-            v_arr = 1.0 - (pts_disp[:, 1] - y0_px) / h_px
-            state["fullscreen_energy_meta"] = {
-                "unrot_w": int(round(w_px)),
-                "unrot_h": int(round(h_px)),
-                "u": u_arr,
-                "v": v_arr,
-                "dist_km": dist_vals,
-                "w_prime_pct": df_raw['w_prime_pct'].values.astype(float),
-                "glycogen_pct": gly_vals,
-                "eff_ftp_pct": (
-                    df_raw['effective_ftp_pct'].values.astype(float)
-                    if 'effective_ftp_pct' in df_raw.columns
-                    else np.full(len(df_raw), 100.0, dtype=float)
-                ),
-            }
-
-        plt.close(fig)
-        return base64.b64encode(png_bytes).decode('utf-8')
+        b64, meta = build_energy_chart(
+            state["calc"]["df_raw"],
+            is_dark=(page.theme_mode == ft.ThemeMode.DARK),
+            fullscreen=fullscreen,
+        )
+        if fullscreen and meta is not None:
+            state["fullscreen_energy_meta"] = meta
+        return b64
 
     # Initial Calculation
     run_calculation()
@@ -1493,7 +572,16 @@ async def main(page: ft.Page):
 
     kpi_section_refs = []
 
-    def make_kpi_card(icon, label, value_control, color, tooltip=None, col_span={"xs": 6, "sm": 4, "md": 2}):
+    def make_kpi_card(icon, label, value_control, color, tooltip=None, col_span={"xs": 6, "sm": 4, "md": 2}, label_control=None):
+        lbl_ctrl = label_control or ft.Text(
+            label,
+            size=11,
+            color=ft.Colors.GREY_300,
+            weight=ft.FontWeight.W_500,
+            expand=True,
+            no_wrap=True,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
         return ft.Container(
             content=ft.Column([
                 ft.Row([
@@ -1503,7 +591,7 @@ async def main(page: ft.Page):
                         padding=3,
                         border_radius=6,
                     ),
-                    ft.Text(label, size=11, color=ft.Colors.GREY_300, weight=ft.FontWeight.W_500, expand=True, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
+                    lbl_ctrl,
                 ], spacing=5, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 value_control
             ], spacing=2, alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
@@ -1518,21 +606,35 @@ async def main(page: ft.Page):
 
     def build_kpi_overview_section(ctrls):
         header_title = ft.Text(t("kpi.section_title"), size=15, weight=ft.FontWeight.BOLD, expand=True)
-        time_card = make_kpi_card(ft.Icons.TIMER_OUTLINED, t("kpi.time"), ctrls["time"], ft.Colors.AMBER_400, tooltip=t("kpi.time_tooltip"))
-        weight_card = make_kpi_card(ft.Icons.FITNESS_CENTER_OUTLINED, t("kpi.weight"), ctrls["weight"], ft.Colors.BLUE_400, tooltip=t("kpi.weight_tooltip"))
-        rel_ftp_card = make_kpi_card(ft.Icons.SPEED, t("kpi.rel_ftp"), ctrls["rel_ftp"], ft.Colors.GREEN_400, tooltip=t("kpi.rel_ftp_tooltip"))
-        avg_power_card = make_kpi_card(ft.Icons.BOLT, t("kpi.avg_power"), ctrls["avg_power"], ft.Colors.LIGHT_BLUE_400, tooltip=t("kpi.avg_power_tooltip"))
-        np_card = make_kpi_card(ft.Icons.SHOW_CHART, t("kpi.np"), ctrls["np"], ft.Colors.ORANGE_400, tooltip=t("kpi.np_tooltip"))
-        ele_card = make_kpi_card(ft.Icons.LANDSCAPE, t("kpi.elevation"), ctrls["ele"], ft.Colors.PURPLE_400, tooltip=t("kpi.elevation_tooltip"))
+        lbl_kwargs = dict(size=11, color=ft.Colors.GREY_300, weight=ft.FontWeight.W_500, expand=True, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
+        time_label = ft.Text(t("kpi.time"), **lbl_kwargs)
+        weight_label = ft.Text(t("kpi.weight"), **lbl_kwargs)
+        rel_ftp_label = ft.Text(t("kpi.rel_ftp"), **lbl_kwargs)
+        avg_power_label = ft.Text(t("kpi.avg_power"), **lbl_kwargs)
+        np_label = ft.Text(t("kpi.np"), **lbl_kwargs)
+        ele_label = ft.Text(t("kpi.elevation"), **lbl_kwargs)
+
+        time_card = make_kpi_card(ft.Icons.TIMER_OUTLINED, t("kpi.time"), ctrls["time"], ft.Colors.AMBER_400, tooltip=t("kpi.time_tooltip"), label_control=time_label)
+        weight_card = make_kpi_card(ft.Icons.FITNESS_CENTER_OUTLINED, t("kpi.weight"), ctrls["weight"], ft.Colors.BLUE_400, tooltip=t("kpi.weight_tooltip"), label_control=weight_label)
+        rel_ftp_card = make_kpi_card(ft.Icons.SPEED, t("kpi.rel_ftp"), ctrls["rel_ftp"], ft.Colors.GREEN_400, tooltip=t("kpi.rel_ftp_tooltip"), label_control=rel_ftp_label)
+        avg_power_card = make_kpi_card(ft.Icons.BOLT, t("kpi.avg_power"), ctrls["avg_power"], ft.Colors.LIGHT_BLUE_400, tooltip=t("kpi.avg_power_tooltip"), label_control=avg_power_label)
+        np_card = make_kpi_card(ft.Icons.SHOW_CHART, t("kpi.np"), ctrls["np"], ft.Colors.ORANGE_400, tooltip=t("kpi.np_tooltip"), label_control=np_label)
+        ele_card = make_kpi_card(ft.Icons.LANDSCAPE, t("kpi.elevation"), ctrls["ele"], ft.Colors.PURPLE_400, tooltip=t("kpi.elevation_tooltip"), label_control=ele_label)
 
         kpi_section_refs.append({
             "header_title": header_title,
             "time_card": time_card,
+            "time_label": time_label,
             "weight_card": weight_card,
+            "weight_label": weight_label,
             "rel_ftp_card": rel_ftp_card,
+            "rel_ftp_label": rel_ftp_label,
             "avg_power_card": avg_power_card,
+            "avg_power_label": avg_power_label,
             "np_card": np_card,
+            "np_label": np_label,
             "ele_card": ele_card,
+            "ele_label": ele_label,
         })
 
         return ft.Column([
@@ -4280,17 +3382,17 @@ async def main(page: ft.Page):
         # KPIs
         for ref in kpi_section_refs:
             ref["header_title"].value = t("kpi.section_title")
-            ref["time_card"].content.controls[0].controls[1].value = t("kpi.time")
+            ref["time_label"].value = t("kpi.time")
             ref["time_card"].tooltip = t("kpi.time_tooltip")
-            ref["weight_card"].content.controls[0].controls[1].value = t("kpi.weight")
+            ref["weight_label"].value = t("kpi.weight")
             ref["weight_card"].tooltip = t("kpi.weight_tooltip")
-            ref["rel_ftp_card"].content.controls[0].controls[1].value = t("kpi.rel_ftp")
+            ref["rel_ftp_label"].value = t("kpi.rel_ftp")
             ref["rel_ftp_card"].tooltip = t("kpi.rel_ftp_tooltip")
-            ref["avg_power_card"].content.controls[0].controls[1].value = t("kpi.avg_power")
+            ref["avg_power_label"].value = t("kpi.avg_power")
             ref["avg_power_card"].tooltip = t("kpi.avg_power_tooltip")
-            ref["np_card"].content.controls[0].controls[1].value = t("kpi.np")
+            ref["np_label"].value = t("kpi.np")
             ref["np_card"].tooltip = t("kpi.np_tooltip")
-            ref["ele_card"].content.controls[0].controls[1].value = t("kpi.elevation")
+            ref["ele_label"].value = t("kpi.elevation")
             ref["ele_card"].tooltip = t("kpi.elevation_tooltip")
 
         # Tab 1 Dashboard & Profiles

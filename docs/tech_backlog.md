@@ -55,16 +55,16 @@ Ziel: Sauberes, vollständiges Git-Repository ohne Altlasten und deutlich schnel
 
 Ziel: Den 4.461-Zeilen-Monolithen (`async def main(page)` mit ~3.733 Zeilen und ~75 verschachtelten Closures) schrittweise und **100 % abwärtskompatibel** (alle 52 Tests + alle Regeln aus `docs/FEATURES.md` bleiben grün) in wartbare Module schneiden.
 
-- [ ] **3.1 Schritt 3a – Karten & Charts auslagern (`charts.py`)**
-  - `deg2num`, `num2deg`, `fetch_map_background`, `_map_tile_cache`, `KNOWN_PASSES`, `power_to_zone_color`, `compute_route_segment_colors`, `rotate_base64_image` sowie die drei Matplotlib-Renderer (`render_route_map`, `render_elevation_chart`, `render_energy_chart`) in ein eigenes Modul auslagern (~650 Zeilen Entlastung).
+- [x] **3.1 Schritt 3a – Karten & Charts auslagern (`charts.py`)**
+  - `deg2num`, `num2deg`, `fetch_map_background`, `_map_tile_cache`, `KNOWN_PASSES`, `power_to_zone_color`, `compute_route_segment_colors`, `rotate_base64_image` sowie die drei Matplotlib-Renderer (`build_route_map_chart`, `build_elevation_chart`, `build_energy_chart`) nach `charts.py` ausgelagert.
 
-- [ ] **3.2 Schritt 3b – Settings-Persistenz & Karoo-Sync auslagern (`settings_store.py` & `karoo_sync.py`)**
-  - `DEFAULT_*_SETTINGS`, `GEAR_RATIOS_*`, `get_settings_file_path`, `load_settings`, `save_settings`, `apply_settings` nach `settings_store.py` auslagern.
-  - `normalize_karoo_url`, `push_to_karoo_http`, `push_to_karoo_adb`, `decode_qr_image` nach `karoo_sync.py` auslagern (~450 Zeilen Entlastung; Re-Exports in `power_planner_flet.py` erhalten Kompatibilität mit bestehenden Tests).
+- [x] **3.2 Schritt 3b – Settings-Persistenz & Karoo-Sync auslagern (`settings_store.py` & `karoo_sync.py`)**
+  - `DEFAULT_*_SETTINGS`, `GEAR_RATIOS_*`, `resolve_path`, `get_available_gpx_files`, `get_settings_file_path`, `load_settings`, `save_settings`, `apply_settings`, `is_mobile_device` nach `settings_store.py` ausgelagert.
+  - `format_to_iso_duration`, `normalize_karoo_url`, `push_to_karoo_http`, `push_to_karoo_adb`, `decode_qr_image` nach `karoo_sync.py` ausgelagert (inkl. Re-Exports in `power_planner_flet.py` für 100 % Testkompatibilität).
 
-- [ ] **3.3 Schritt 3c – Robuste UI-Referenzen & optionale View-Aufteilung**
-  - Fragile Control-Index-Ketten in `apply_ui_translations()` (z. B. `card.content.controls[0].controls[1].value`) durch explizite benannte Referenzen ersetzen.
-  - Optional: State-Dictionary durch ein getyptes `AppState`-Objekt (`dataclass`) ablösen und die 3 Tabs (`tab_setup`, `tab_analysis`, `tab_sync`) sowie Dialoge in eigene View-Builder-Module gliedern.
+- [x] **3.3 Schritt 3c – Robuste UI-Referenzen**
+  - Alle fragilen Control-Index-Ketten in `apply_ui_translations()` (`card.content.controls[0].controls[1].value`) durch direkte benannte Referenzen (`time_label`, `weight_label` etc.) ersetzt.
+  - *(Optionale spätere Ausbaustufe bei Bedarf: Aufspaltung der 3 Tab-Views in eigene Builder-Module).*
 
 ---
 

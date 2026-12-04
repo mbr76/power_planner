@@ -1,6 +1,7 @@
 import os
 import pytest
 from pacing_optimizer import AdvancedPacingOptimizer
+import charts
 import power_planner_flet as ppf
 
 _STATIC_GPX_CACHE = {}
@@ -23,6 +24,7 @@ def fast_offline_map_tiles_and_cached_default_gpx(monkeypatch):
        (first call parses via real `gpxpy`, subsequent calls receive a fresh DataFrame copy).
        Bytes inputs, inline XML strings, and custom test GPX files always run uncached.
     """
+    monkeypatch.setattr(charts, "fetch_map_background", lambda *args, **kwargs: (None, None))
     monkeypatch.setattr(ppf, "fetch_map_background", lambda *args, **kwargs: (None, None))
 
     def cached_parse_gpx(self, gpx_source, auto_fetch_elevation=True, elevation_timeout=40.0, progress_callback=None):
