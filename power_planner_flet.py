@@ -24,7 +24,15 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import types
 import flet as ft
+import flet.controls.events as _ft_events
+
+# Upstream Flet 1.1.4 hotfix: Dart sends "ofo" for LongPressMoveUpdateDetails.offsetFromOrigin,
+# whereas Python's LongPressMoveUpdateEvent had a typo `data_field="of"`.
+_lp_ofo_field = getattr(_ft_events.LongPressMoveUpdateEvent, "__dataclass_fields__", {}).get("offset_from_origin")
+if _lp_ofo_field is not None and _lp_ofo_field.metadata.get("data_field") == "of":
+    _lp_ofo_field.metadata = types.MappingProxyType({**_lp_ofo_field.metadata, "data_field": "ofo"})
 from pacing_optimizer import AdvancedPacingOptimizer
 from gpx_exporter import generate_gpx_from_pacing_track
 from hammerhead_client import HammerheadClient, BrowserAuthSession
@@ -110,6 +118,18 @@ async def main(page: ft.Page):
     page.scroll = None
     page.window.min_width = 380
     page.window.min_height = 650
+    page.update()
+
+    def safe_show_dialog(dlg):
+        dialogs_list = getattr(getattr(page, "_dialogs", None), "controls", None)
+        if isinstance(dialogs_list, list) and dlg in dialogs_list:
+            if getattr(dlg, "open", False):
+                return
+            try:
+                dialogs_list.remove(dlg)
+            except ValueError:
+                pass
+        page.show_dialog(dlg)
 
     def show_snack(text: str, bgcolor=ft.Colors.GREEN_700, icon=None):
         page.show_dialog(
@@ -127,6 +147,7 @@ async def main(page: ft.Page):
     def show_help_dialog(title: str, text: str):
         dlg = ft.AlertDialog(
             modal=False,
+            inset_padding=ft.Padding.symmetric(horizontal=16, vertical=24),
             title=ft.Row([
                 ft.Icon(ft.Icons.INFO_OUTLINE, color=ft.Colors.AMBER_400, size=22),
                 ft.Text(title, size=16, weight=ft.FontWeight.BOLD, expand=True),
@@ -134,23 +155,24 @@ async def main(page: ft.Page):
             content=ft.Container(
                 content=ft.Column([
                     ft.Text(text, size=13, color=ft.Colors.GREY_300, selectable=True),
-                ], tight=True, spacing=8),
+                ], tight=True, spacing=8, scroll=ft.ScrollMode.AUTO),
                 width=420,
             ),
             actions=[
                 ft.TextButton(t("dialog.close"), on_click=lambda _: page.pop_dialog()),
             ],
         )
-        page.show_dialog(dlg)
+        safe_show_dialog(dlg)
 
     def open_full_help_dialog(_=None):
         guide_sections = get_guide_sections(state.get("language"))
 
         dlg = ft.AlertDialog(
             modal=False,
+            inset_padding=ft.Padding.symmetric(horizontal=16, vertical=24),
             title=ft.Row([
                 ft.Icon(ft.Icons.HELP_OUTLINE, color=ft.Colors.AMBER_400, size=24),
-                ft.Text(t("dialog.help_title"), size=17, weight=ft.FontWeight.BOLD),
+                ft.Text(t("dialog.help_title"), size=16, weight=ft.FontWeight.BOLD, expand=True),
             ], spacing=10),
             content=ft.Container(
                 content=ft.Column([
@@ -161,7 +183,7 @@ async def main(page: ft.Page):
                             content=ft.Column([
                                 ft.Text(title, size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.AMBER_300),
                                 ft.Text(body, size=12, color=ft.Colors.GREY_300),
-                            ], spacing=4),
+                            ], spacing=4, tight=True),
                             padding=ft.Padding.only(bottom=8),
                         )
                         for title, body in guide_sections
@@ -174,7 +196,7 @@ async def main(page: ft.Page):
                 ft.TextButton(t("dialog.close"), on_click=lambda _: page.pop_dialog()),
             ],
         )
-        page.show_dialog(dlg)
+        safe_show_dialog(dlg)
 
     # Application State
     state = dict(DEFAULT_SETTINGS)
@@ -202,12 +224,13 @@ async def main(page: ft.Page):
     # ----------------------------------------------------
     # Calculation & Chart Rendering Engine (Ultra-Fast)
     # ----------------------------------------------------
-    elevation_progress_bar = ft.ProgressBar(width=340, value=0.0, color=ft.Colors.TEAL_400, bgcolor=ft.Colors.GREY_800)
+    elevation_progress_bar = ft.ProgressBar(value=0.0, color=ft.Colors.TEAL_400, bgcolor=ft.Colors.GREY_800)
     elevation_progress_text = ft.Text(t("dialog.elevation_connecting"), size=12, color=ft.Colors.GREY_300)
     elevation_dialog_desc = ft.Text(t("dialog.elevation_desc"), size=13, color=ft.Colors.GREY_400)
-    elevation_dialog_title = ft.Text(t("dialog.elevation_title"), size=16, weight=ft.FontWeight.BOLD)
+    elevation_dialog_title = ft.Text(t("dialog.elevation_title"), size=16, weight=ft.FontWeight.BOLD, expand=True)
     elevation_dialog = ft.AlertDialog(
         modal=True,
+        inset_padding=ft.Padding.symmetric(horizontal=16, vertical=24),
         title=ft.Row([
             ft.Icon(ft.Icons.TERRAIN, color=ft.Colors.TEAL_400, size=24),
             elevation_dialog_title,
@@ -448,13 +471,13 @@ async def main(page: ft.Page):
                 ft.Icon(ft.Icons.TRENDING_UP, size=15, color=ft.Colors.PURPLE_400),
                 gearing_badge_climb_lbl,
                 gearing_badge_climb_speed,
-            ], spacing=5),
+            ], spacing=5, tight=True),
             ft.Row([
                 ft.Icon(ft.Icons.TRENDING_DOWN, size=15, color=ft.Colors.DEEP_PURPLE_400),
                 gearing_badge_descent_lbl,
                 gearing_badge_descent_speed,
-            ], spacing=5),
-        ], alignment=ft.MainAxisAlignment.SPACE_AROUND, wrap=True),
+            ], spacing=5, tight=True),
+        ], alignment=ft.MainAxisAlignment.SPACE_AROUND, run_spacing=6, wrap=True),
         bgcolor=ft.Colors.with_opacity(0.12, ft.Colors.PURPLE),
         border=ft.Border.all(1, ft.Colors.with_opacity(0.25, ft.Colors.PURPLE)),
         padding=ft.Padding.symmetric(horizontal=12, vertical=8),
@@ -480,13 +503,20 @@ async def main(page: ft.Page):
 
     # Dynamic KPI Controls for all 3 Tabs (Dauer, Systemgewicht, Rel. FTP, ø Leistung, Normalisierte Leistung, Gesamtanstieg)
     def create_tab_kpi_controls():
+        val_kwargs = dict(
+            size=16,
+            weight=ft.FontWeight.BOLD,
+            no_wrap=True,
+            max_lines=1,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
         return {
-            "time": ft.Text(state["calc"]["duration_str"] if state["calc"] else "-", size=16, weight=ft.FontWeight.BOLD, color=ft.Colors.AMBER_400),
-            "weight": ft.Text(state["calc"]["sys_weight_str"] if state["calc"] else "-", size=16, weight=ft.FontWeight.BOLD, color=ft.Colors.BLUE_400),
-            "rel_ftp": ft.Text(state["calc"]["rel_ftp_str"] if state["calc"] else "-", size=16, weight=ft.FontWeight.BOLD, color=ft.Colors.GREEN_400),
-            "avg_power": ft.Text(state["calc"]["avg_power_str"] if state["calc"] else "-", size=16, weight=ft.FontWeight.BOLD, color=ft.Colors.LIGHT_BLUE_400),
-            "np": ft.Text(state["calc"]["np_str"] if state["calc"] else "-", size=16, weight=ft.FontWeight.BOLD, color=ft.Colors.ORANGE_400),
-            "ele": ft.Text(state["calc"]["pos_ele_str"] if state["calc"] else "-", size=16, weight=ft.FontWeight.BOLD, color=ft.Colors.PURPLE_400),
+            "time": ft.Text(state["calc"]["duration_str"] if state["calc"] else "-", color=ft.Colors.AMBER_400, **val_kwargs),
+            "weight": ft.Text(state["calc"]["sys_weight_str"] if state["calc"] else "-", color=ft.Colors.BLUE_400, **val_kwargs),
+            "rel_ftp": ft.Text(state["calc"]["rel_ftp_str"] if state["calc"] else "-", color=ft.Colors.GREEN_400, **val_kwargs),
+            "avg_power": ft.Text(state["calc"]["avg_power_str"] if state["calc"] else "-", color=ft.Colors.LIGHT_BLUE_400, **val_kwargs),
+            "np": ft.Text(state["calc"]["np_str"] if state["calc"] else "-", color=ft.Colors.ORANGE_400, **val_kwargs),
+            "ele": ft.Text(state["calc"]["pos_ele_str"] if state["calc"] else "-", color=ft.Colors.PURPLE_400, **val_kwargs),
         }
 
     kpi_controls_t1 = create_tab_kpi_controls()
@@ -504,19 +534,25 @@ async def main(page: ft.Page):
     hero_kpi_rel_ftp = kpi_controls_t1["rel_ftp"]
     hero_kpi_carbs = kpi_carbs
 
-    # Route summary badges for Setup Tab Route Card
+    # Route summary badges for Setup Tab Route Card (plus dedicated copies for Route Modal Dialog)
     route_dist_badge = ft.Text(f"{state['calc']['total_km']:.1f} km" if state["calc"] and "total_km" in state["calc"] else "-", size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.AMBER_400)
     route_ele_badge = ft.Text(f"{int(state['calc']['pos_ele'])} hm" if state["calc"] and "pos_ele" in state["calc"] else "-", size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.LIGHT_BLUE_400)
-    route_name_badge = ft.Text(os.path.basename(state['gpx_path']), size=13, weight=ft.FontWeight.BOLD, no_wrap=True)
+    route_name_badge = ft.Text(os.path.basename(state['gpx_path']), size=13, weight=ft.FontWeight.BOLD, no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
+
+    route_dlg_dist_badge = ft.Text(route_dist_badge.value, size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.AMBER_400)
+    route_dlg_ele_badge = ft.Text(route_ele_badge.value, size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.LIGHT_BLUE_400)
+    route_dlg_name_badge = ft.Text(os.path.basename(state['gpx_path']), size=13, weight=ft.FontWeight.BOLD, no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, expand=True)
 
     # Headline Badges & Profile Summaries
-    rider_chip_text = ft.Text(f"{state['initial_ftp']} W", size=11, weight=ft.FontWeight.BOLD)
+    _on_mobile = is_mobile_device(page)
+    rider_chip_text = ft.Text(f"{state['initial_ftp']} W", size=11, weight=ft.FontWeight.BOLD, no_wrap=True, max_lines=1)
     rider_chip = ft.Container(
         content=ft.Row([
-            ft.Icon(ft.Icons.PERSON, size=14, color=ft.Colors.AMBER_400),
+            ft.Icon(ft.Icons.PERSON, size=13, color=ft.Colors.AMBER_400),
             rider_chip_text,
-        ], spacing=4, alignment=ft.MainAxisAlignment.CENTER),
-        padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+        ], spacing=3, tight=True, alignment=ft.MainAxisAlignment.CENTER),
+        padding=ft.Padding.symmetric(horizontal=7 if _on_mobile else 8, vertical=4),
+        margin=ft.Margin.only(right=4),
         border_radius=12,
         bgcolor=ft.Colors.with_opacity(0.12, ft.Colors.AMBER),
         border=ft.Border.all(1, ft.Colors.with_opacity(0.28, ft.Colors.AMBER)),
@@ -524,13 +560,14 @@ async def main(page: ft.Page):
         on_click=lambda _: open_rider_settings_dialog(),
     )
 
-    bike_chip_text = ft.Text(f"{state['bike_w']:.1f} kg", size=11, weight=ft.FontWeight.BOLD)
+    bike_chip_text = ft.Text(f"{state['bike_w']:.1f} kg", size=11, weight=ft.FontWeight.BOLD, no_wrap=True, max_lines=1)
     bike_chip = ft.Container(
         content=ft.Row([
-            ft.Icon(ft.Icons.DIRECTIONS_BIKE, size=14, color=ft.Colors.CYAN_400),
+            ft.Icon(ft.Icons.DIRECTIONS_BIKE, size=13, color=ft.Colors.CYAN_400),
             bike_chip_text,
-        ], spacing=4, alignment=ft.MainAxisAlignment.CENTER),
-        padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+        ], spacing=3, tight=True, alignment=ft.MainAxisAlignment.CENTER),
+        padding=ft.Padding.symmetric(horizontal=7 if _on_mobile else 8, vertical=4),
+        margin=ft.Margin.only(right=4),
         border_radius=12,
         bgcolor=ft.Colors.with_opacity(0.12, ft.Colors.CYAN),
         border=ft.Border.all(1, ft.Colors.with_opacity(0.28, ft.Colors.CYAN)),
@@ -538,13 +575,24 @@ async def main(page: ft.Page):
         on_click=lambda _: open_bike_settings_dialog(),
     )
 
-    route_status_chip_text = ft.Text(format_chip_route(state['gpx_path']), size=11, weight=ft.FontWeight.W_600)
+    route_status_chip_text = ft.Text(
+        format_chip_route(state['gpx_path']),
+        size=11,
+        weight=ft.FontWeight.W_600,
+        no_wrap=True,
+        max_lines=1,
+        overflow=ft.TextOverflow.ELLIPSIS,
+        expand=True if _on_mobile else None,
+        expand_loose=True if _on_mobile else False,
+    )
     route_status_chip = ft.Container(
         content=ft.Row([
             ft.Icon(ft.Icons.LOCATION_ON, size=13, color=ft.Colors.LIGHT_BLUE_400),
             route_status_chip_text,
-        ], spacing=3, alignment=ft.MainAxisAlignment.CENTER),
-        padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+        ], spacing=2, tight=True, alignment=ft.MainAxisAlignment.CENTER),
+        padding=ft.Padding.symmetric(horizontal=7 if _on_mobile else 8, vertical=4),
+        margin=ft.Margin.only(right=2),
+        max_width=106 if _on_mobile else None,
         border_radius=12,
         bgcolor=ft.Colors.with_opacity(0.12, ft.Colors.LIGHT_BLUE),
         border=ft.Border.all(1, ft.Colors.with_opacity(0.28, ft.Colors.LIGHT_BLUE)),
@@ -594,8 +642,8 @@ async def main(page: ft.Page):
                     lbl_ctrl,
                 ], spacing=5, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 value_control
-            ], spacing=2, alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-            height=68,
+            ], spacing=4, tight=True, alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            min_height=68,
             padding=ft.Padding.symmetric(horizontal=10, vertical=8),
             border_radius=14,
             bgcolor=ft.Colors.with_opacity(0.10, color) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, color),
@@ -665,7 +713,7 @@ async def main(page: ft.Page):
     state["charts_dirty"] = True
 
     # Interval DataTable Builder
-    intervals_column = ft.Column(scroll=ft.ScrollMode.ADAPTIVE, spacing=8)
+    intervals_column = ft.Column(spacing=8)
 
     def build_intervals_table():
         if not state["calc"]:
@@ -696,20 +744,20 @@ async def main(page: ft.Page):
                         ft.Container(width=4, height=42, bgcolor=z_color, border_radius=2),
                         ft.Column([
                             ft.Row([
-                                ft.Text(f"{row['start_km']:.1f} – {row['end_km']:.1f} km", size=13, weight=ft.FontWeight.BOLD),
-                                ft.Text(f"({dist_km:.1f} km)", size=11, color=ft.Colors.GREY_400),
-                            ], spacing=4),
-                            ft.Text(f"⏱️ {dur_str}", size=11, color=ft.Colors.GREY_400),
-                        ], spacing=2, expand=True),
+                                ft.Text(f"{row['start_km']:.1f} – {row['end_km']:.1f} km", size=13, weight=ft.FontWeight.BOLD, no_wrap=True),
+                                ft.Text(f"({dist_km:.1f} km)", size=11, color=ft.Colors.GREY_400, no_wrap=True),
+                            ], spacing=4, run_spacing=2, wrap=True),
+                            ft.Text(f"⏱️ {dur_str}", size=11, color=ft.Colors.GREY_400, no_wrap=True),
+                        ], spacing=2, tight=True, expand=True),
                         ft.Column([
-                            ft.Text(f"{int(row['target_watt'])} W", size=15, weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.RIGHT),
+                            ft.Text(f"{int(row['target_watt'])} W", size=15, weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.RIGHT, no_wrap=True),
                             ft.Container(
-                                content=ft.Text(f"{z_name} ({pct:.0f}%)", size=10, weight=ft.FontWeight.BOLD, color=z_color),
+                                content=ft.Text(f"{z_name} ({pct:.0f}%)", size=10, weight=ft.FontWeight.BOLD, color=z_color, no_wrap=True),
                                 bgcolor=ft.Colors.with_opacity(0.12, z_color),
                                 padding=ft.Padding.symmetric(horizontal=6, vertical=2),
                                 border_radius=6,
                             )
-                        ], spacing=2, horizontal_alignment=ft.CrossAxisAlignment.END)
+                        ], spacing=2, tight=True, horizontal_alignment=ft.CrossAxisAlignment.END)
                     ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                     padding=ft.Padding.symmetric(horizontal=12, vertical=8),
                     border_radius=12,
@@ -717,7 +765,7 @@ async def main(page: ft.Page):
                     border=ft.Border.all(1, ft.Colors.with_opacity(0.06, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.06, ft.Colors.BLACK)),
                 )
             )
-        return ft.Column(rows, spacing=8)
+        return ft.Column(rows, spacing=8, tight=True)
 
     intervals_column.controls = [build_intervals_table()]
 
@@ -738,6 +786,8 @@ async def main(page: ft.Page):
 
             route_dist_badge.value = f"{calc['total_km']:.1f} km"
             route_ele_badge.value = f"{int(calc['pos_ele'])} hm"
+            route_dlg_dist_badge.value = route_dist_badge.value
+            route_dlg_ele_badge.value = route_ele_badge.value
             if state.get("elevation_source") == "open-meteo":
                 route_ele_badge.tooltip = f"{int(calc['pos_ele'])} Hm (via Open-Meteo API bezogen)"
             elif state.get("elevation_source") == "open-elevation":
@@ -748,8 +798,10 @@ async def main(page: ft.Page):
                 route_ele_badge.tooltip = f"0 Hm (Fehler: {state['elevation_error']})"
             else:
                 route_ele_badge.tooltip = f"{int(calc['pos_ele'])} Hm (aus GPX-Datei)"
+            route_dlg_ele_badge.tooltip = route_ele_badge.tooltip
 
             route_name_badge.value = os.path.basename(state['gpx_path'])
+            route_dlg_name_badge.value = route_name_badge.value
             
             if route_changed:
                 if state.get("elevation_error"):
@@ -1022,6 +1074,7 @@ async def main(page: ft.Page):
     paste_dialog_apply_btn = ft.FilledButton(t("route.paste_dialog_apply"), icon=ft.Icons.CHECK, on_click=on_paste_gpx_apply)
 
     paste_dialog = ft.AlertDialog(
+        inset_padding=ft.Padding.symmetric(horizontal=16, vertical=24),
         title=paste_dialog_title,
         content=ft.Container(
             content=ft.Column([
@@ -1038,7 +1091,7 @@ async def main(page: ft.Page):
 
     def open_paste_dialog(_):
         paste_gpx_input.value = ""
-        page.show_dialog(paste_dialog)
+        safe_show_dialog(paste_dialog)
 
     # Local GPX Selector
     available_gpx = get_available_gpx_files()
@@ -1050,14 +1103,24 @@ async def main(page: ft.Page):
             state["base_filename"] = os.path.splitext(os.path.basename(selected))[0]
             state["df_route"] = None
             state["map_bytes"] = None
+            gpx_dropdown.value = selected
+            route_dlg_gpx_dropdown.value = selected
             gpx_file_text.value = f"Streckendatei: {os.path.basename(selected)}"
             refresh_ui(route_changed=True, force_charts=True)
             show_snack(t("snack.route_changed", name=os.path.basename(selected)), bgcolor=ft.Colors.GREEN_700, icon=ft.Icons.CHECK_CIRCLE)
 
+    _initial_gpx_val = state["gpx_path"] if state["gpx_path"] in available_gpx else (available_gpx[0] if available_gpx else None)
     gpx_dropdown = ft.Dropdown(
         label=t("route.from_folder"),
         options=[ft.dropdown.Option(key=f, text=f"📍 {f}") for f in available_gpx],
-        value=state["gpx_path"] if state["gpx_path"] in available_gpx else (available_gpx[0] if available_gpx else None),
+        value=_initial_gpx_val,
+        expand=True,
+        on_select=on_select_local_gpx
+    )
+    route_dlg_gpx_dropdown = ft.Dropdown(
+        label=t("route.from_folder"),
+        options=[ft.dropdown.Option(key=f, text=f"📍 {f}") for f in available_gpx],
+        value=_initial_gpx_val,
         expand=True,
         on_select=on_select_local_gpx
     )
@@ -1382,6 +1445,8 @@ async def main(page: ft.Page):
 
     rider_dialog = ft.AlertDialog(
         modal=False,
+        inset_padding=ft.Padding.symmetric(horizontal=16, vertical=24),
+        actions_overflow_button_spacing=8,
         title=ft.Row([
             ft.Icon(ft.Icons.PERSON, color=ft.Colors.AMBER_400, size=22),
             rider_dialog_title,
@@ -1432,6 +1497,8 @@ async def main(page: ft.Page):
 
     bike_dialog = ft.AlertDialog(
         modal=False,
+        inset_padding=ft.Padding.symmetric(horizontal=16, vertical=24),
+        actions_overflow_button_spacing=8,
         title=ft.Row([
             ft.Icon(ft.Icons.DIRECTIONS_BIKE, color=ft.Colors.CYAN_400, size=22),
             bike_dialog_title,
@@ -1448,7 +1515,7 @@ async def main(page: ft.Page):
                 ),
                 bike_w_slider,
                 ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
-                lowest_gear_dropdown,
+                ft.Row([lowest_gear_dropdown]),
                 ft.Container(height=4),
                 make_slider_header(
                     ft.Icons.ROTATE_RIGHT, "Minimale Kletter-Kadenz", min_cadence_val_text, ft.Colors.PURPLE_300,
@@ -1460,7 +1527,7 @@ async def main(page: ft.Page):
                 ),
                 min_cadence_slider,
                 ft.Divider(height=10, color=ft.Colors.TRANSPARENT),
-                highest_gear_dropdown,
+                ft.Row([highest_gear_dropdown]),
                 ft.Container(height=4),
                 make_slider_header(
                     ft.Icons.FAST_FORWARD, "Maximale Pedalier-Kadenz (Spin-Out)", max_cadence_val_text, ft.Colors.DEEP_PURPLE_300,
@@ -1485,22 +1552,33 @@ async def main(page: ft.Page):
     route_dialog_title = ft.Text(t("dialog.route_title"), size=16, weight=ft.FontWeight.BOLD, expand=True)
     route_dialog_select_prompt = ft.Text(t("route.dialog_select_prompt"), size=12, color=ft.Colors.GREY_400)
     route_dialog_folder_prompt = ft.Text(t("route.dialog_folder_prompt"), size=12, color=ft.Colors.GREY_400)
+
+    async def on_route_dialog_pick_click(e):
+        page.pop_dialog()
+        await on_pick_gpx_click(e)
+
+    def on_route_dialog_paste_click(e):
+        page.pop_dialog()
+        open_paste_dialog(e)
+
     route_dialog_pick_btn = ft.FilledButton(
         t("route.select_file"),
         icon=ft.Icons.UPLOAD_FILE,
-        on_click=lambda e: (page.pop_dialog(), on_pick_gpx_click(e)),
+        on_click=on_route_dialog_pick_click,
         style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=10)),
     )
     route_dialog_paste_btn = ft.OutlinedButton(
         t("route.paste_code"),
         icon=ft.Icons.PASTE,
-        on_click=lambda e: (page.pop_dialog(), open_paste_dialog(e)),
+        on_click=on_route_dialog_paste_click,
         style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=10)),
     )
     route_dialog_close_btn = ft.TextButton(t("dialog.close"), on_click=lambda _: page.pop_dialog())
 
     route_dialog = ft.AlertDialog(
         modal=False,
+        inset_padding=ft.Padding.symmetric(horizontal=16, vertical=24),
+        actions_overflow_button_spacing=8,
         title=ft.Row([
             ft.Icon(ft.Icons.MAP_OUTLINED, color=ft.Colors.LIGHT_BLUE_400, size=22),
             route_dialog_title,
@@ -1511,14 +1589,14 @@ async def main(page: ft.Page):
                     content=ft.Column([
                         ft.Row([
                             ft.Icon(ft.Icons.LOCATION_ON, size=16, color=ft.Colors.LIGHT_BLUE_400),
-                            route_name_badge,
+                            route_dlg_name_badge,
                         ], spacing=6),
                         ft.Row([
                             ft.Container(
                                 content=ft.Row([
                                     ft.Icon(ft.Icons.STRAIGHTEN, size=13, color=ft.Colors.AMBER_400),
-                                    route_dist_badge,
-                                ], spacing=4),
+                                    route_dlg_dist_badge,
+                                ], spacing=4, tight=True),
                                 bgcolor=ft.Colors.with_opacity(0.12, ft.Colors.AMBER),
                                 padding=ft.Padding.symmetric(horizontal=8, vertical=3),
                                 border_radius=8,
@@ -1526,14 +1604,14 @@ async def main(page: ft.Page):
                             ft.Container(
                                 content=ft.Row([
                                     ft.Icon(ft.Icons.LANDSCAPE, size=13, color=ft.Colors.LIGHT_BLUE_400),
-                                    route_ele_badge,
-                                ], spacing=4),
+                                    route_dlg_ele_badge,
+                                ], spacing=4, tight=True),
                                 bgcolor=ft.Colors.with_opacity(0.12, ft.Colors.LIGHT_BLUE),
                                 padding=ft.Padding.symmetric(horizontal=8, vertical=3),
                                 border_radius=8,
                             ),
-                        ], spacing=8),
-                    ], spacing=6),
+                        ], spacing=8, run_spacing=6, wrap=True),
+                    ], spacing=6, tight=True),
                     padding=10,
                     border_radius=10,
                     bgcolor=ft.Colors.with_opacity(0.06, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.04, ft.Colors.BLACK),
@@ -1543,12 +1621,12 @@ async def main(page: ft.Page):
                 ft.Row([
                     route_dialog_pick_btn,
                     route_dialog_paste_btn,
-                ], spacing=8, wrap=True),
+                ], spacing=8, run_spacing=8, wrap=True),
                 ft.Divider(height=10, color=ft.Colors.TRANSPARENT) if available_gpx else ft.Container(),
                 ft.Column([
                     route_dialog_folder_prompt,
-                    gpx_dropdown,
-                ], spacing=4) if available_gpx else ft.Container(),
+                    ft.Row([route_dlg_gpx_dropdown]),
+                ], spacing=4, tight=True) if available_gpx else ft.Container(),
             ], spacing=8, tight=True, scroll=ft.ScrollMode.AUTO),
             width=440,
         ),
@@ -1558,13 +1636,13 @@ async def main(page: ft.Page):
     )
 
     def open_rider_settings_dialog(_=None):
-        page.show_dialog(rider_dialog)
+        safe_show_dialog(rider_dialog)
 
     def open_bike_settings_dialog(_=None):
-        page.show_dialog(bike_dialog)
+        safe_show_dialog(bike_dialog)
 
     def open_route_picker_dialog(_=None):
-        page.show_dialog(route_dialog)
+        safe_show_dialog(route_dialog)
 
     # Backward-compatible references for tests
     card1 = rider_dialog
@@ -1672,7 +1750,7 @@ async def main(page: ft.Page):
                         content=ft.Row([
                             ft.Icon(ft.Icons.STRAIGHTEN, size=13, color=ft.Colors.AMBER_400),
                             route_dist_badge,
-                        ], spacing=4),
+                        ], spacing=4, tight=True),
                         bgcolor=ft.Colors.with_opacity(0.12, ft.Colors.AMBER),
                         padding=ft.Padding.symmetric(horizontal=10, vertical=4),
                         border_radius=8,
@@ -1681,12 +1759,12 @@ async def main(page: ft.Page):
                         content=ft.Row([
                             ft.Icon(ft.Icons.LANDSCAPE, size=13, color=ft.Colors.LIGHT_BLUE_400),
                             route_ele_badge,
-                        ], spacing=4),
+                        ], spacing=4, tight=True),
                         bgcolor=ft.Colors.with_opacity(0.12, ft.Colors.LIGHT_BLUE),
                         padding=ft.Padding.symmetric(horizontal=10, vertical=4),
                         border_radius=8,
                     ),
-                ], spacing=8),
+                ], spacing=8, run_spacing=6, wrap=True),
                 ft.Divider(height=6, color=ft.Colors.TRANSPARENT),
                 ft.Row([
                     route_card_pick_btn,
@@ -2205,7 +2283,7 @@ async def main(page: ft.Page):
         fullscreen_dialog_icon.color = icon_col
         fullscreen_dialog_title.value = title_str
         fullscreen_img.src = rotate_base64_image(base_b64, 90 if should_rotate else 0)
-        page.show_dialog(fullscreen_chart_dialog)
+        safe_show_dialog(fullscreen_chart_dialog)
 
     map_fullscreen_btn = ft.IconButton(
         icon=ft.Icons.FULLSCREEN,
@@ -2398,7 +2476,7 @@ async def main(page: ft.Page):
 
     auth_session_holder = {"session": None}
 
-    hh_status_text = ft.Text("", size=12, weight=ft.FontWeight.W_600)
+    hh_status_text = ft.Text("", size=12, weight=ft.FontWeight.W_600, expand=True)
     hh_status_icon = ft.Icon(ft.Icons.CLOUD_OFF, size=16, color=ft.Colors.GREY_400)
     hh_logout_btn = ft.OutlinedButton(
         "Abmelden",
@@ -2412,13 +2490,13 @@ async def main(page: ft.Page):
             ident = state.get("hh_email") or f"User-ID: {hh_client.user_id}"
             hh_status_text.value = f"Verbunden mit Hammerhead Cloud ({ident})"
             hh_status_text.color = ft.Colors.GREEN_300
-            hh_status_icon.name = ft.Icons.CLOUD_DONE
+            hh_status_icon.icon = ft.Icons.CLOUD_DONE
             hh_status_icon.color = ft.Colors.GREEN_400
             hh_logout_btn.visible = True
         else:
             hh_status_text.value = "Nicht bei Hammerhead Cloud angemeldet"
             hh_status_text.color = ft.Colors.GREY_400
-            hh_status_icon.name = ft.Icons.CLOUD_OFF
+            hh_status_icon.icon = ft.Icons.CLOUD_OFF
             hh_status_icon.color = ft.Colors.GREY_400
             hh_logout_btn.visible = False
 
@@ -2697,7 +2775,7 @@ async def main(page: ft.Page):
         text_align=ft.TextAlign.CENTER,
     )
 
-    scanner_progress = ft.ProgressBar(width=440, color=ft.Colors.BLUE_400, visible=True)
+    scanner_progress = ft.ProgressBar(color=ft.Colors.BLUE_400, visible=True)
 
     def close_qr_camera_scanner(_=None):
         cam_scanner_state["running"] = False
@@ -2767,9 +2845,10 @@ async def main(page: ft.Page):
     )
 
     qr_camera_dialog = ft.AlertDialog(
+        inset_padding=ft.Padding.symmetric(horizontal=16, vertical=24),
         title=ft.Row([
             ft.Icon(ft.Icons.QR_CODE_SCANNER, color=ft.Colors.BLUE_400, size=24),
-            ft.Text("Karoo QR-Code scannen", size=18, weight=ft.FontWeight.BOLD),
+            ft.Text("Karoo QR-Code scannen", size=18, weight=ft.FontWeight.BOLD, expand=True),
         ], spacing=10),
         content=ft.Container(
             content=ft.Column([
@@ -2921,7 +3000,7 @@ async def main(page: ft.Page):
         camera_image.visible = True
         camera_error_box.visible = False
 
-        page.show_dialog(qr_camera_dialog)
+        safe_show_dialog(qr_camera_dialog)
         page.update()
 
         if hasattr(page, "run_task"):
@@ -2964,7 +3043,7 @@ async def main(page: ft.Page):
         except Exception as ex:
             show_snack(f"Fehler beim QR-Bild-Dialog: {ex}", bgcolor=ft.Colors.RED_700, icon=ft.Icons.ERROR_OUTLINE)
 
-    sync_scan_title = ft.Text(t("sync.quick_scan"), size=14, weight=ft.FontWeight.BOLD)
+    sync_scan_title = ft.Text(t("sync.quick_scan"), size=14, weight=ft.FontWeight.BOLD, expand=True)
     sync_scan_desc = ft.Text(t("sync.quick_scan_desc"), size=12, color=ft.Colors.GREY_400)
     sync_scan_camera_btn = ft.FilledButton(
         t("sync.scan_camera_btn"),
@@ -2978,7 +3057,7 @@ async def main(page: ft.Page):
         on_click=on_pick_qr_image_file,
         style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=10)),
     )
-    manual_entry_title = ft.Text(t("sync.manual_entry"), size=14, weight=ft.FontWeight.BOLD)
+    manual_entry_title = ft.Text(t("sync.manual_entry"), size=14, weight=ft.FontWeight.BOLD, expand=True)
     send_code_btn = ft.FilledTonalButton(t("sync.send_code_btn"), icon=ft.Icons.SEND, on_click=on_send_code_click, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=10)))
     send_url_btn = ft.OutlinedButton(t("sync.send_url_btn"), icon=ft.Icons.WIFI_TETHERING, on_click=on_send_url_click, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=10)))
     cloud_sync_title = ft.Text(t("sync.cloud_sync"), size=14, weight=ft.FontWeight.BOLD, expand=True)
@@ -2994,8 +3073,8 @@ async def main(page: ft.Page):
         on_click=on_hh_manual_upload_click,
         style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=10)),
     )
-    exports_section_title = ft.Text(t("sync.exports_title"), size=15, weight=ft.FontWeight.BOLD)
-    protocol_section_title = ft.Text(t("sync.protocol_title"), size=15, weight=ft.FontWeight.BOLD)
+    exports_section_title = ft.Text(t("sync.exports_title"), size=15, weight=ft.FontWeight.BOLD, expand=True)
+    protocol_section_title = ft.Text(t("sync.protocol_title"), size=15, weight=ft.FontWeight.BOLD, expand=True)
     adb_push_btn = ft.OutlinedButton(t("sync.adb_push_btn"), icon=ft.Icons.USB, on_click=on_adb_push_click)
 
     tab_sync_view = ft.Container(
@@ -3009,7 +3088,7 @@ async def main(page: ft.Page):
                     border_radius=8,
                     padding=6,
                 ),
-                ft.Text("Hammerhead Karoo Live-Sync", size=15, weight=ft.FontWeight.BOLD),
+                ft.Text("Hammerhead Karoo Live-Sync", size=15, weight=ft.FontWeight.BOLD, expand=True),
             ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
 
             # Hero Card: QR-Code Live Scanner (Fastest mobile method)
@@ -3137,9 +3216,12 @@ async def main(page: ft.Page):
     # ----------------------------------------------------
     # APP NAVIGATION & TOP BAR (WITH ANIMATED HORIZONTAL TAB SWIPE)
     # ----------------------------------------------------
+    _ZERO_ANIM = ft.Animation(0, ft.AnimationCurve.LINEAR)
     tab_views_list = [tab_setup_view, tab_analysis_view, tab_sync_view]
     for tv in tab_views_list:
         tv.bgcolor = ft.Colors.TRANSPARENT
+        tv.animate_offset = _ZERO_ANIM
+        tv.animate_opacity = _ZERO_ANIM
         tv.offset = ft.Offset(0.0, 0.0)
         tv.opacity = 1.0
 
@@ -3164,6 +3246,14 @@ async def main(page: ft.Page):
     def snap_active_tab_home():
         active_ctrl = current_view_container.content
         if active_ctrl is not None:
+            cur_off = getattr(active_ctrl, "offset", None)
+            if (
+                cur_off is not None
+                and getattr(cur_off, "x", 0.0) == 0.0
+                and getattr(cur_off, "y", 0.0) == 0.0
+                and getattr(active_ctrl, "opacity", 1.0) == 1.0
+            ):
+                return
             active_ctrl.animate_offset = ft.Animation(190, ft.AnimationCurve.EASE_OUT_CUBIC)
             active_ctrl.animate_opacity = ft.Animation(160, ft.AnimationCurve.EASE_OUT)
             active_ctrl.offset = ft.Offset(0.0, 0.0)
@@ -3186,11 +3276,11 @@ async def main(page: ft.Page):
         tab_swipe_state["active_idx"] = idx
         nav_bar.selected_index = idx
 
-        # Reset outgoing tab transform cleanly
+        # Reset outgoing tab transform cleanly (keep _ZERO_ANIM so Flutter preserves AnimatedOpacity/TweenAnimationBuilder tree shape)
         prev_ctrl = current_view_container.content
         if prev_ctrl is not None:
-            prev_ctrl.animate_offset = None
-            prev_ctrl.animate_opacity = None
+            prev_ctrl.animate_offset = _ZERO_ANIM
+            prev_ctrl.animate_opacity = _ZERO_ANIM
             prev_ctrl.offset = ft.Offset(0.0, 0.0)
             prev_ctrl.opacity = 1.0
 
@@ -3212,8 +3302,8 @@ async def main(page: ft.Page):
 
         if idx != prev_idx:
             dir_sign = 1.0 if idx > prev_idx else -1.0
-            target_ctrl.animate_offset = None
-            target_ctrl.animate_opacity = None
+            target_ctrl.animate_offset = _ZERO_ANIM
+            target_ctrl.animate_opacity = _ZERO_ANIM
             target_ctrl.offset = ft.Offset(0.18 * dir_sign, 0.0)
             target_ctrl.opacity = 0.68
             page.update()
@@ -3325,6 +3415,9 @@ async def main(page: ft.Page):
     # Settings Menu (Theme Mode & Language Switching)
     settings_menu = ft.PopupMenuButton(
         icon=ft.Icons.SETTINGS_OUTLINED,
+        icon_size=20 if _on_mobile else 22,
+        padding=ft.Padding.all(5 if _on_mobile else 8),
+        size_constraints=ft.BoxConstraints(min_width=32, min_height=32) if _on_mobile else None,
         tooltip=t("appbar.settings_tooltip"),
         items=[],
     )
@@ -3428,6 +3521,7 @@ async def main(page: ft.Page):
         if available_gpx:
             route_dialog_folder_prompt.value = t("route.dialog_folder_prompt")
             gpx_dropdown.label = t("route.from_folder")
+            route_dlg_gpx_dropdown.label = t("route.from_folder")
         route_dialog_pick_btn.content = t("route.select_file")
         route_dialog_paste_btn.content = t("route.paste_code")
 
@@ -3533,21 +3627,35 @@ async def main(page: ft.Page):
 
     help_btn = ft.IconButton(
         icon=ft.Icons.HELP_OUTLINE,
+        icon_size=20 if _on_mobile else 22,
+        padding=ft.Padding.all(5 if _on_mobile else 8),
+        size_constraints=ft.BoxConstraints(min_width=32, min_height=32) if _on_mobile else None,
         tooltip=t("appbar.help_tooltip"),
         on_click=open_full_help_dialog,
     )
 
+    app_bar_title = ft.Text(
+        t("app.name"),
+        size=16,
+        weight=ft.FontWeight.BOLD,
+        no_wrap=True,
+        overflow=ft.TextOverflow.ELLIPSIS,
+        visible=not _on_mobile,
+    )
+
     app_bar = ft.AppBar(
-        leading=ft.Icon(ft.Icons.DIRECTIONS_BIKE, color=ft.Colors.AMBER_400, size=24),
-        leading_width=32,
-        title=ft.Text(t("app.name"), size=16, weight=ft.FontWeight.BOLD, no_wrap=True),
+        leading=None if _on_mobile else ft.Icon(ft.Icons.DIRECTIONS_BIKE, color=ft.Colors.AMBER_400, size=24),
+        leading_width=0 if _on_mobile else 32,
+        automatically_imply_leading=False,
+        title_spacing=4 if _on_mobile else None,
+        title=app_bar_title,
         actions=[
             rider_chip,
             bike_chip,
             route_status_chip,
             help_btn,
             settings_menu,
-            ft.Container(width=4),
+            ft.Container(width=2 if _on_mobile else 4),
         ],
         bgcolor=ft.Colors.with_opacity(0.04, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.02, ft.Colors.BLACK),
     )

@@ -94,10 +94,66 @@ def test_configure_ios_xcode_patches_fresh_template_idempotently(tmp_path):
     )
     (pbx_dir / "project.pbxproj").write_text(sample_pbx, encoding="utf-8")
 
+    schemes_dir = pbx_dir / "xcshareddata" / "xcschemes"
+    schemes_dir.mkdir(parents=True)
+    stock_scheme = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<Scheme\n'
+        '   LastUpgradeVersion = "1430"\n'
+        '   version = "1.3">\n'
+        '   <BuildAction\n'
+        '      parallelizeBuildables = "YES"\n'
+        '      buildImplicitDependencies = "YES">\n'
+        '      <BuildActionEntries>\n'
+        '         <BuildActionEntry\n'
+        '            buildForTesting = "YES"\n'
+        '            buildForRunning = "YES"\n'
+        '            buildForProfiling = "YES"\n'
+        '            buildForArchiving = "YES"\n'
+        '            buildForAnalyzing = "YES">\n'
+        '            <BuildableReference\n'
+        '               BuildableIdentifier = "primary"\n'
+        '               BlueprintIdentifier = "97C146ED1CF9000F007C117D"\n'
+        '               BuildableName = "power-planner.app"\n'
+        '               BlueprintName = "Runner"\n'
+        '               ReferencedContainer = "container:Runner.xcodeproj">\n'
+        '            </BuildableReference>\n'
+        '         </BuildActionEntry>\n'
+        '      </BuildActionEntries>\n'
+        '   </BuildAction>\n'
+        '   <TestAction\n'
+        '      buildConfiguration = "Debug">\n'
+        '   </TestAction>\n'
+        '   <LaunchAction\n'
+        '      buildConfiguration = "Debug"\n'
+        '      selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB">\n'
+        '   </LaunchAction>\n'
+        '</Scheme>\n'
+    )
+    (schemes_dir / "Runner.xcscheme").write_text(stock_scheme, encoding="utf-8")
+
+    spm_dir = (
+        tmp_path
+        / "build"
+        / "flutter"
+        / "ios"
+        / "Flutter"
+        / "ephemeral"
+        / "Packages"
+        / "FlutterGeneratedPluginSwiftPackage"
+    )
+    spm_dir.mkdir(parents=True)
+    (spm_dir / "Package.swift").write_text(
+        'let package = Package(name: "FlutterGeneratedPluginSwiftPackage", platforms: [.iOS("15.0")])\n',
+        encoding="utf-8",
+    )
+
     team_id, ios_info = mod.load_team_and_info_from_pyproject(tmp_path)
     mod.configure_native_bridges(tmp_path)
     mod.configure_info_plist(tmp_path, ios_info)
     mod.configure_podfile(tmp_path)
+    mod.configure_swiftpm_deployment_target(tmp_path)
+    mod.configure_xcscheme(tmp_path)
     mod.configure_pbxproj(tmp_path, team_id)
 
     patched_pbx = (pbx_dir / "project.pbxproj").read_text(encoding="utf-8")
@@ -114,6 +170,19 @@ def test_configure_ios_xcode_patches_fresh_template_idempotently(tmp_path):
     assert patched_plist["UIRequiresFullScreen"] is True
     assert patched_plist["NSAppTransportSecurity"] == {"NSAllowsArbitraryLoads": True}
 
+    # Verify SwiftPM scheme pre-action & Package.swift deployment target
+    patched_scheme = (schemes_dir / "Runner.xcscheme").read_text(encoding="utf-8")
+    assert "<PreActions>" in patched_scheme
+    assert "Run Prepare Flutter Framework Script" in patched_scheme
+    assert "xcode_backend.sh&quot; prepare" in patched_scheme
+    assert 'LastUpgradeVersion = "1510"' in patched_scheme
+    assert '<LaunchAction\n      buildConfiguration = "Release"' in patched_scheme
+    assert '<TestAction\n      buildConfiguration = "Debug"' in patched_scheme
+    assert f'.iOS("{mod.DEPLOYMENT_TARGET}")' in (spm_dir / "Package.swift").read_text(encoding="utf-8")
+
     # Verify idempotency on second run
+    mod.configure_xcscheme(tmp_path)
+    mod.configure_swiftpm_deployment_target(tmp_path)
     mod.configure_pbxproj(tmp_path, team_id)
+    assert (schemes_dir / "Runner.xcscheme").read_text(encoding="utf-8") == patched_scheme
     assert (pbx_dir / "project.pbxproj").read_text(encoding="utf-8") == patched_pbx

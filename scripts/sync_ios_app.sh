@@ -95,12 +95,21 @@ for spm_dir in \
     add_target_dir "$spm_dir"
 done
 
-# Auch vorhandene iOS-Build-Bundles synchronisieren
+# Auch vorhandene iOS-Build-Bundles synchronisieren (inkl. Xcode DerivedData & aktivem BUILT_PRODUCTS_DIR)
+if [ -n "${BUILT_PRODUCTS_DIR:-}" ]; then
+    if [ -n "${WRAPPER_NAME:-}" ]; then
+        add_target_dir "${BUILT_PRODUCTS_DIR}/${WRAPPER_NAME}/serious_python_darwin_serious_python_darwin.bundle/app"
+    fi
+    add_target_dir "${BUILT_PRODUCTS_DIR}/serious_python_darwin_serious_python_darwin.bundle/app"
+fi
+
 for bundle_app in \
     "$PROJECT_ROOT/build/flutter/build/ios/Debug-iphonesimulator/power-planner.app/serious_python_darwin_serious_python_darwin.bundle/app" \
     "$PROJECT_ROOT/build/flutter/build/ios/iphonesimulator/power-planner.app/serious_python_darwin_serious_python_darwin.bundle/app" \
     "$PROJECT_ROOT/build/ios-simulator/power-planner.app/serious_python_darwin_serious_python_darwin.bundle/app" \
-    "$PROJECT_ROOT/build/flutter/build/ios/Debug-iphonesimulator/serious_python_darwin_serious_python_darwin.bundle/app"; do
+    "$PROJECT_ROOT/build/flutter/build/ios/Debug-iphonesimulator/serious_python_darwin_serious_python_darwin.bundle/app" \
+    "$HOME"/Library/Developer/Xcode/DerivedData/Runner-*/Build/Products/*/*.app/serious_python_darwin_serious_python_darwin.bundle/app \
+    "$HOME"/Library/Developer/Xcode/DerivedData/Runner-*/Build/Products/*/serious_python_darwin_serious_python_darwin.bundle/app; do
     add_target_dir "$bundle_app"
 done
 

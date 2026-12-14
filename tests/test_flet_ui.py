@@ -236,7 +236,7 @@ def test_unified_kpi_overview_on_all_three_tabs():
             for v in card_values:
                 assert v != "-" and len(v) > 0
             for c in cards_row.controls:
-                assert c.height == 68
+                assert c.min_height == 68
                 assert c.tooltip is not None and len(c.tooltip) > 0
 
         # Check Tab 1
@@ -735,6 +735,89 @@ def test_collapsible_sections_tab1_and_tab2():
         assert secs["map"]["body"].visible is False
 
     asyncio.run(run())
+
+
+def test_flet_1_1_mobile_dialog_and_dynamic_type_safety():
+    """Guard against Flet 1.1+ layout crashes (Dropdown expand in Column, shared dialog controls, rigid KPI heights)."""
+    def walk_tree(ctrl, parent=None, visited=None):
+        if visited is None:
+            visited = []
+        if ctrl is None or not isinstance(ctrl, ft.Control):
+            return visited
+        visited.append((ctrl, parent))
+        for attr in ("content", "title", "leading"):
+            child = getattr(ctrl, attr, None)
+            if isinstance(child, ft.Control):
+                walk_tree(child, ctrl, visited)
+        for list_attr in ("controls", "actions"):
+            children = getattr(ctrl, list_attr, None)
+            if isinstance(children, list):
+                for c in children:
+                    if isinstance(c, ft.Control):
+                        walk_tree(c, ctrl, visited)
+        return visited
+
+    async def run():
+        page = MockPage()
+        page.platform = ft.PagePlatform.IOS
+        await ppf.main(page)
+
+        # Mobile AppBar hides redundant leading bike icon & caps route chip width
+        assert page.appbar.leading is None
+        assert page.appbar.actions[2].max_width == 106
+
+        tab_setup = page.controls[0].content
+        tc = tab_setup.test_controls
+
+        # KPI cards must use min_height (no rigid fixed height) for iOS Dynamic Type scaling
+        kpi_cards = tab_setup.content.controls[0].content.controls[0].controls[1].controls
+        assert len(kpi_cards) == 6
+        for card in kpi_cards:
+            assert card.height is None
+            assert card.min_height == 68
+
+        # Check all dialogs + tabs for Dropdown(expand=True) directly inside Column
+        roots = [
+            tab_setup,
+            tc["rider_dialog"],
+            tc["bike_dialog"],
+            tc["route_dialog"],
+        ]
+        for root in roots:
+            for node, parent in walk_tree(root):
+                if isinstance(node, ft.Dropdown) and getattr(node, "expand", None):
+                    assert not isinstance(parent, ft.Column), (
+                        f"Dropdown '{node.label}' has expand=True directly inside a vertical Column!"
+                    )
+
+        # Ensure route_dialog does not share mounted Control instances with Tab 1 setup tree
+        setup_ids = {id(node) for node, _ in walk_tree(tab_setup)}
+        route_dlg_ids = {id(node) for node, _ in walk_tree(tc["route_dialog"])}
+        assert setup_ids.isdisjoint(route_dlg_ids), "route_dialog shares Control instances with tab_setup_view!"
+
+    asyncio.run(run())
+
+
+def test_flet_1_1_4_long_press_move_update_hotfix():
+    """Ensure Flet 1.1.4's Dart 'ofo' payload deserializes into LongPressMoveUpdateEvent without TypeError."""
+    from flet.utils.from_dict import from_dict
+
+    gd = ft.GestureDetector()
+    evt = from_dict(
+        ev.LongPressMoveUpdateEvent,
+        {
+            "name": "long_press_move_update",
+            "control": gd,
+            "l": {"x": 120.0, "y": 240.0},
+            "g": {"x": 130.0, "y": 280.0},
+            "ofo": {"x": 15.0, "y": -8.0},
+            "lofo": {"x": 15.0, "y": -8.0},
+        },
+    )
+    assert evt.offset_from_origin.x == 15.0
+    assert evt.offset_from_origin.y == -8.0
+
+
 
 
 

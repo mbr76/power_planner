@@ -72,10 +72,16 @@ Ziel: Den 4.461-Zeilen-Monolithen (`async def main(page)` mit ~3.733 Zeilen und 
 
 Ziel: Nach abgeschlossener Modularisierung kontrolliert von `flet==0.86.5` auf den aktuellen Stable-Zweig (`flet==1.1.4`) aktualisieren.
 
-- [ ] **4.1 Upgrade auf `flet==1.1.4` & Prüfung der Xcode-Plugin-Warnungen**
-  - `flet==1.1.4` in `pacing-env`, `pyproject.toml` und `requirements.txt` aktualisieren.
-  - Komplette Testsuite (`pytest`) sowie Web- und Desktop-Modus verifizieren.
-  - Frischen iOS-Template-Abgleich + `./pacing-env/bin/python scripts/configure_ios_xcode.py` ausführen und prüfen, wie viele der 23 externen Flutter-Plugin-Warnungen (`file_picker`, `share_plus`, `device_info_plus`) dadurch entfallen.
+- [x] **4.1 Upgrade auf `flet==1.1.4` & Prüfung der Xcode-Plugin-Warnungen**
+  - `flet==1.1.4` (mit Flutter `3.47.9`, `serious_python_darwin-6.1.4` und CPython `3.14.10`) in `pacing-env`, `pyproject.toml` und `requirements.txt` aktualisiert.
+  - Alle 55 Tests laufen unter Flet `1.1.4` fehlerfrei durch.
+  - Frisches iOS-Build-Projekt erzeugt und via `configure_ios_xcode.py` + `sync_ios_app.sh` automatisch konfiguriert: **Alle 21 `file_picker`-Warnungen, die `share_plus`-Warnung, die Orientierungs-Validierungswarnung sowie verwaiste `AppIcon`-Warnungen sind komplett verschwunden** (Reduktion von **26 Warnungen auf nur noch 1 externe Plugin-Warnung** in `device_info_plus` + die 2 gewollten Run-Script-Hinweise).
+  - SwiftPM-Geräte-Build & Release-Deployment in `configure_ios_xcode.py` abgesichert: `Runner.xcscheme` erhält automatisch das Flutter-3.47-Pre-Action-Skript (`xcode_backend.sh prepare`) sowie `buildConfiguration = "Release"` in `<LaunchAction>` (AOT-Kompilierung verhindert den Dart-JIT-`SIGBUS`/`KERN_CODESIGN_ERROR 0x32`-Crash unter iOS 26/27 und erlaubt das manuelle Starten der App auf dem iPhone ohne verbundenes Xcode).
+  - Flet-1.1.4-Mobil-Layout & iOS-Dynamic-Type gehärtet (56/56 `pytest`-Tests + iOS-Simulator-Debug-Check ohne `RenderFlex`-Overflows):
+    - `Dropdown(expand=True)` in `bike_dialog` & `route_dialog` horizontal in `ft.Row` gekapselt und geteilte Control-Instanzen zwischen `route_dialog` und Tab 1 entkoppelt (behebt unsichtbare/abstürzende Dialoge unter Flet 1.1.4).
+    - KPI-Kacheln von starrer `height=68` auf `min_height=68` umgestellt, Pacing-Intervall-Zeilen mit `wrap=True` abgesichert und die mobile `AppBar` kompakt ohne überlaufendes Leading-Icon gestaltet.
+    - `scripts/sync_ios_app.sh` synchronisiert jetzt zusätzlich direkt in Xcodes `BUILT_PRODUCTS_DIR` / `DerivedData`, sodass jede Python-Änderung sofort beim ersten `Cmd + R` auf dem iPhone landet.
+    - Upstream-Bug in Flet `1.1.4` (`LongPressMoveUpdateEvent`: Dart sendet `"ofo"`, Python-SDK erwartete fälschlich `"of"`) per vorwärtskompatiblem Runtime-Hotfix in `power_planner_flet.py` behoben und für alle weiteren `GestureDetector`-/`InteractiveViewer`-Events gegengeprüft.
 
 ---
 
